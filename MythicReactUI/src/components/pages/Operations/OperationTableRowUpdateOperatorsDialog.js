@@ -1,4 +1,5 @@
-import React, {  } from 'react';
+import React from 'react';
+import {meState} from '../../../cache';
 import {MythicActionButton} from '../../MythicComponents/MythicActionButton';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
@@ -75,17 +76,19 @@ export function OperationTableRowUpdateOperatorsDialog(props) {
     const [admin, setAdmin] = React.useState({});
     const [originalOperators, setOriginalOperators] = React.useState([]);
     const [commandBlockLists, setCommandBlockLists] = React.useState([]);
-    useQuery(GET_Operations, {variables: {operation_id: props.id}, fetchPolicy: "no-cache",
+    const [saving, setSaving] = React.useState(false);
+    const {loading, error} = useQuery(GET_Operations, {variables: {operation_id: props.id}, fetchPolicy: "no-cache",
       onCompleted: (data) => {
+        if (!data.operation_by_pk) return;
         const allOperators = data.operator.map( (operator) => {
           return {...operator, checked: false}
         });
         setOriginalOperators(data.operation_by_pk.operatoroperations);
         setAdmin(data.operation_by_pk.admin);
         const updateAssignments = allOperators.map( (operator) => {
-          const assigned = data.operation_by_pk.operatoroperations.find( (op) => op.operator.id === operator.id );
+          const assigned = data.operation_by_pk.operatoroperations.find( (op) => op.operator?.id === operator.id );
           if( assigned ){
-            if(assigned.operator.id === data.operation_by_pk.admin.id){
+            if(assigned.operator.id === data.operation_by_pk.admin?.id){
               return {...operator, checked: true, view_mode: "lead", operatoroperation_id: assigned.id, disabledcommandsprofile: assigned.disabledcommandsprofile};
             }
             return {...operator, checked: true, view_mode: assigned.view_mode, operatoroperation_id: assigned.id, disabledcommandsprofile: assigned.disabledcommandsprofile};
@@ -102,92 +105,73 @@ export function OperationTableRowUpdateOperatorsDialog(props) {
         console.error(data);
       }
     });
-    const [updateOperationLead] = useMutation(Update_Lead, {
-      onCompleted: (data) => {
-        snackActions.success("Successfully updated Lead");
-      },
-      onError: (data) => {
-        snackActions.error("Failed to update operation");
-        console.log("error updating operation", data);
-      }
-    })
-    const [updateOperationMembers] = useMutation(Update_Operators, {
-      onCompleted: (data) => {
-          if(data.updateOperatorOperation.status === "error"){
-              snackActions.error(data.updateOperatorOperation.error)
-          }
-          snackActions.success("Successfully updated operation");
-        props.onClose();
-      },
-      onError: (data) => {
-          snackActions.error("Failed to update members: " + data.message)
-          props.onClose();
-      }
-    })
-    const onAccept = () =>{
-      // make sure there is only one with view_mode of "lead"
-      //   set that operator as the lead, add/remove the other operators
-      const newAdmin = operators.find( (op) => op.view_mode === "lead");
-      if(!newAdmin){
-        snackActions.error("No Lead for the operation is set");
+    const [updateOperationLead] = useMutation(Update_Lead, {context: {suppressErrorSnackbar: true}});
+    const [updateOperationMembers] = useMutation(Update_Operators, {context: {suppressErrorSnackbar: true}});
+    const onAccept = async () => {
+      if (saving || loading || error) return;
+      const newAdmin = operators.find((operator) => operator.checked && operator.view_mode === "lead");
+      if (!newAdmin) {
+        snackActions.error("Choose an operation lead.");
         return;
       }
-      if(newAdmin.id !== admin.id){
-        updateOperationLead({variables: {
-          operation_id: props.id,
-          admin_id: newAdmin.id
-        }});
+      const transferringLead = newAdmin.id !== admin?.id;
+      const isGlobalAdmin = meState().user?.admin;
+      const previousLead = operators.find(({id}) => id === admin?.id);
+      if (transferringLead && !isGlobalAdmin && previousLead && (!previousLead.checked || previousLead.view_mode !== "operator")) {
+        snackActions.error("A global admin can change the outgoing lead’s assignment during a transfer.");
+        return;
       }
-      // now loop through the props.assignedOperators to see 
-      let newOperators = [];
-      let removeOperators = [];
-      let operatorViewMode = [];
-      let spectatorViewMode = [];
-      let disabledCommandMap = [];
-      operators.forEach( (op) => {
-        let oldMatch = originalOperators.find( (oop) => oop.operator.id === op.id);
-        if(oldMatch){
-          // op was listed in the original set, so we're looking to update or remove based on checked/view_mode
-          if(op.checked){
-            // op is still checked, so just a potential update
-            //  || 
-            if(op.view_mode !== oldMatch.view_mode){
-              if(op.view_mode === "operator"){
-                operatorViewMode.push(op.id);
-              } else if (op.view_mode === "spectator"){
-                spectatorViewMode.push(op.id)
-              } else if (op.view_mode === "lead") {
-                updateOperationLead({variables: {operation_id: props.id, admin_id: op.id}})
-              }
-            }
-            if(op.disabledcommandsprofile !== oldMatch.disabledcommandsprofile){
-              disabledCommandMap.push({"user_id": op.id, "disabled_command_profile_id":op.disabledcommandsprofile?op.disabledcommandsprofile.id:0})
-            }
-          }
-          else{
-            // op is unchecked, but was originally listed, so remove this operator
-            removeOperators.push(op.id);
-          }
-          //op was checked then, is checked now, and nothing changed. just move on
-        }else{
-          //op wasn't listed, so if checked is true, then we want to add them to the operation
-          if(op.checked){
-            newOperators.push(op.id);
-            if(op.view_mode === "operator"){
-              operatorViewMode.push(op.id);
-            } else if (op.view_mode === "spectator"){
-              spectatorViewMode.push(op.id)
-            }
-          }
-          // op wasnt checked then, isn't checked now, so move on
+      const variables = {
+        operation_id: props.id, add_users: [], remove_users: [], operators: [], spectators: [], disabledCommands: [],
+      };
+      const existing = new Map(originalOperators.map((assignment) => [assignment.operator?.id, assignment]));
+      for (const operator of operators) {
+        const original = existing.get(operator.id);
+        if (!operator.checked) {
+          if (original) variables.remove_users.push(operator.id);
+          continue;
         }
-      });
-      //console.log( {operation_id: props.id, add_users: newOperators, remove_users: removeOperators, spectators: spectatorViewMode, operators: operatorViewMode, disabledCommands: disabledCommandMap})
-      updateOperationMembers({variables: {operation_id: props.id, add_users: newOperators, remove_users: removeOperators, spectators: spectatorViewMode, operators: operatorViewMode,
-      disabledCommands: disabledCommandMap}})
-  
-      
-    }
+        if (!original) variables.add_users.push(operator.id);
+        if (operator.view_mode !== original?.view_mode && !(!isGlobalAdmin && operator.id === admin?.id)) {
+          if (operator.view_mode === "operator") variables.operators.push(operator.id);
+          if (operator.view_mode === "spectator") variables.spectators.push(operator.id);
+        }
+        const profileId = operator.disabledcommandsprofile?.id ?? 0;
+        if (profileId !== (original?.disabledcommandsprofile?.id ?? 0)) {
+          variables.disabledCommands.push({user_id: operator.id, disabled_command_profile_id: profileId});
+        }
+      }
+
+      let saved = false;
+      const transfer = async () => {
+        const {data} = await updateOperationLead({variables: {operation_id: props.id, admin_id: newAdmin.id}});
+        if (data?.updateOperation?.status !== "success") {
+          throw new Error(data?.updateOperation?.error || "Unable to transfer the operation lead.");
+        }
+        saved = true;
+        setAdmin(newAdmin);
+      };
+      setSaving(true);
+      try {
+        // Global admins retain permission after the transfer. A lead must finish other edits first.
+        if (transferringLead && isGlobalAdmin) await transfer();
+        if (Object.values(variables).some((value) => Array.isArray(value) && value.length)) {
+          const {data} = await updateOperationMembers({variables});
+          if (data?.updateOperatorOperation?.status !== "success") {
+            throw new Error(data?.updateOperatorOperation?.error || "Unable to update operator assignments.");
+          }
+          saved = true;
+        }
+        if (transferringLead && !isGlobalAdmin) await transfer();
+        snackActions.success("Operator assignments updated");
+        props.onClose();
+      } catch (error) {
+        snackActions.error(error.message);
+      } finally {
+        setSaving(false);
+        if (saved) await props.onSaved?.();
+      }
+    };
     const updateOperator = (op) => {
       let updates = [...operators];
       if(op.view_mode === "lead"){
@@ -244,7 +228,7 @@ export function OperationTableRowUpdateOperatorsDialog(props) {
             <MythicActionButton colorMode="always" onClick={props.onClose} tone="primary" variant="contained">
             Cancel
             </MythicActionButton>
-            <MythicActionButton colorMode="always" onClick={onAccept} tone="warning" variant="contained">
+            <MythicActionButton colorMode="always" onClick={onAccept} disabled={saving || loading || Boolean(error)} tone="warning" variant="contained">
             Update
             </MythicActionButton>
         </DialogActions>

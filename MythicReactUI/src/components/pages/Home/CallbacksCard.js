@@ -29,9 +29,6 @@ import {MythicStatusIcon} from "../../MythicComponents/MythicStatusChip";
 import ReplayIcon from '@mui/icons-material/Replay';
 import {snackActions} from "../../utilities/Snackbar";
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
-import {meState} from "../../../cache";
-import {restartWebsockets} from "../../../index";
-import {addUserToOperation, updateCurrentOperationMutation} from "../Operations/OperationTableRow";
 import MythicTableCell from "../../MythicComponents/MythicTableCell";
 import TableBody from '@mui/material/TableBody';
 import TableRow from '@mui/material/TableRow';
@@ -41,7 +38,7 @@ import {OperationTableRowUpdateOperatorsDialog} from "../Operations/OperationTab
 import {FileDownloadLinkWithAuth} from "../../utilities/FileDownloadWithAuth";
 import EditIcon from '@mui/icons-material/Edit';
 import AssignmentIndIcon from '@mui/icons-material/AssignmentInd';
-import {newOperationMutation, Update_Operation} from "../Operations/OperationTable";
+import {CREATE_OPERATION, UPDATE_OPERATION, syncCurrentOperationSummary, useSwitchOperation} from "../Operations/OperationMutations";
 import {GetMythicSetting, useSetMythicSetting} from "../../MythicComponents/MythicSavedUserSetting";
 import FormatListBulletedAddIcon from '@mui/icons-material/FormatListBulletedAdd';
 import AddchartIcon from '@mui/icons-material/Addchart';
@@ -989,8 +986,7 @@ const Top10RecentWorkflowsDashboardElement = ({me, data, editing, removeElement}
 const MyOperationsDashboardElement = ({me, data, reloadDashboard, editing, removeElement}) => {
     const [operations, setOperations] = React.useState([]);
     const [openNewOperation, setOpenNewOperationDialog] = React.useState(false);
-    const currentOperationRef = React.useRef(0);
-    const [newOperation] = useMutation(newOperationMutation, {
+    const [newOperation] = useMutation(CREATE_OPERATION, {
         onCompleted: (data) => {
             //console.log(data);
             if(data.createOperation.status === "success"){
@@ -1006,55 +1002,13 @@ const MyOperationsDashboardElement = ({me, data, reloadDashboard, editing, remov
     });
     const [openUpdateNotifications, setOpenUpdateNotifications] = React.useState(false);
     const [openUpdateOperators, setOpenUpdateOperators] = React.useState(false);
-    const [addUserToOperationMutation] = useMutation(addUserToOperation, {
-        variables: {operation_id: currentOperationRef.current, add_users: [me.user.id]},
-        onCompleted: (data) => {
-            if(data.updateOperatorOperation.status === "success"){
-                snackActions.success("Added to operation, updating current...");
-                updateCurrentOperation({variables: {operator_id: me.user.user_id, operation_id: currentOperationRef.current}})
-            } else {
-                snackActions.error(data.updateOperatorOperation.error);
-            }
-        }
-    });
-    const [updateCurrentOperation] = useMutation(updateCurrentOperationMutation, {
-        onCompleted: (data) => {
-            if(data.updateCurrentOperation.status === "success"){
-                meState({...meState(), user: {...meState().user,
-                        current_operation_id: data.updateCurrentOperation.operation_id,
-                        current_operation: data.updateCurrentOperation.name,
-                        current_operation_complete: data.updateCurrentOperation.complete,
-                        current_operation_banner_text: data.updateCurrentOperation.banner_text,
-                        current_operation_banner_color: data.updateCurrentOperation.banner_color,
-                    }});
-                localStorage.setItem("user", JSON.stringify(meState().user));
-                restartWebsockets();
-                reloadDashboard();
-            }else if(data.updateCurrentOperation.error.includes("not a member")){
-                // add ourselves as a member and try again
-                addUserToOperationMutation();
-            } else {
-                snackActions.error(data.updateCurrentOperation.error);
-            }
-        },
-        onError: (data) => {
-            snackActions.error("Failed to update current operation");
-            console.error(data);
-        }
-    });
-    const [updateOperation] = useMutation(Update_Operation, {
+    const [switchOperation, switching] = useSwitchOperation(me, reloadDashboard);
+    const [updateOperation] = useMutation(UPDATE_OPERATION, {
         onCompleted: (data) => {
             if(data.updateOperation.status === "success"){
                 snackActions.success("Successfully updated operation");
 
-                meState({...meState(), user: {...meState().user,
-                        current_operation_id: data.updateOperation.id,
-                        current_operation: data.updateOperation.name,
-                        current_operation_complete: data.updateOperation.complete,
-                        current_operation_banner_text: data.updateOperation.banner_text,
-                        current_operation_banner_color: data.updateOperation.banner_color,
-                    }});
-                localStorage.setItem("user", JSON.stringify(meState().user));
+                syncCurrentOperationSummary(data.updateOperation);
             } else {
                 snackActions.error(data.updateOperation.error);
             }
@@ -1065,10 +1019,6 @@ const MyOperationsDashboardElement = ({me, data, reloadDashboard, editing, remov
             console.log("error updating operation", data);
         }
     });
-    const makeCurrentOperation = (p) => {
-        currentOperationRef.current = p.id;
-        updateCurrentOperation({variables: {operator_id: me.user.user_id, operation_id: p.id}})
-    }
     const handleHostContextClick = (entry) => {
 
     }
@@ -1192,7 +1142,7 @@ const MyOperationsDashboardElement = ({me, data, reloadDashboard, editing, remov
 	                                                       <MythicStatusChip label="Current" status="active" />
 	                                                   ) : (
 	                                                       <MythicActionButton icon={<PlayArrowIcon/>}
-	                                                               onClick={()=>makeCurrentOperation(d.operation)}
+	                                                               disabled={switching} onClick={() => switchOperation(d.operation.id)}
 	                                                               variant="outlined"
                                                                                colorMode={"hover"} tone={"success"}
                                                            >

@@ -33,7 +33,7 @@ export function MythicConfirmDialog(props) {
               <MythicDialogButton onClick={props.onClose}>
                 {props.cancelText ? (props.cancelText) : ("Cancel")}
               </MythicDialogButton>
-              <MythicDialogButton onClick={handleSubmit} autoFocus intent={acceptIntent}>
+              <MythicDialogButton onClick={handleSubmit} disabled={props.acceptDisabled} autoFocus intent={acceptIntent}>
                 {props.acceptText ? (props.acceptText) : ("Remove")}
               </MythicDialogButton>
             </MythicDialogFooter>

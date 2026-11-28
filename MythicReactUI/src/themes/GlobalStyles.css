@@ -782,7 +782,7 @@ html, #root {
     color: var(--mythic-color-info-base);
     font-size: 0.875rem;
 }
-.mythic-credential-search > .gutter.gutter-horizontal {
+.mythic-horizontal-split > .gutter.gutter-horizontal {
     flex: 0 0 8px;
 }
 .mythic-tasking-command-input .MuiOutlinedInput-root:hover,

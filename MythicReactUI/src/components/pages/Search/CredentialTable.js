@@ -20,6 +20,7 @@ import {faCopy} from '@fortawesome/free-solid-svg-icons';
 import {TagsDisplay, ViewEditTags} from '../../MythicComponents/MythicTag';
 import {MythicChip} from '../../MythicComponents/MythicChip';
 import Split from 'react-split';
+import {useStoredSplitSizes} from '../../utilities/useStoredSplitSizes';
 import {CredentialTableNewCredentialDialog} from './CredentialTableNewCredentialDialog';
 import {
     compactMetadataValue,
@@ -90,21 +91,6 @@ export const getCredentialSourceLabel = (credential) => {
 
 const credentialSearchSplitStorageKey = "credentialSearchSplitSizes";
 const defaultCredentialSearchSplitSizes = [60, 40];
-
-const getStoredCredentialSearchSplitSizes = () => {
-    try {
-        const storedValue = localStorage.getItem(credentialSearchSplitStorageKey);
-        const parsedValue = JSON.parse(storedValue);
-        if(Array.isArray(parsedValue) &&
-            parsedValue.length === 2 &&
-            parsedValue.every((value) => Number.isFinite(value) && value > 10 && value < 90)){
-            return parsedValue;
-        }
-    } catch(error) {
-        console.log("failed to parse credential search split sizes");
-    }
-    return defaultCredentialSearchSplitSizes;
-}
 
 const metadataSystemKeys = new Set([
     "not_before", "expires_at", "renew_until", "parsed_at", "parser",
@@ -188,7 +174,9 @@ export const normalizeCredentialUpdateOutput = (updatedCredential) => ({
 export function CredentialTable(props){
     const [credentials, setCredentials] = React.useState([]);
     const [selectedCredentialID, setSelectedCredentialID] = React.useState(null);
-    const [credentialSearchSplitSizes, setCredentialSearchSplitSizes] = React.useState(getStoredCredentialSearchSplitSizes);
+    const [credentialSearchSplitSizes, onCredentialSearchSplitDragEnd] = useStoredSplitSizes(
+        credentialSearchSplitStorageKey, defaultCredentialSearchSplitSizes, 10,
+    );
 
     React.useEffect( () => {
         const nextCredentials = [...props.credentials];
@@ -215,16 +203,12 @@ export function CredentialTable(props){
     const onEditCredential = (updatedCredential) => {
         updateCredentialInState(updatedCredential.id, updatedCredential);
     }
-    const onCredentialSearchSplitDragEnd = React.useCallback((sizes) => {
-        setCredentialSearchSplitSizes(sizes);
-        localStorage.setItem(credentialSearchSplitStorageKey, JSON.stringify(sizes));
-    }, []);
     const selectedCredential = credentials.find((credential) => credential.id === selectedCredentialID) || null;
 
     return (
         <Split
             direction="horizontal"
-            className="mythic-credential-search flex flex-fill flex-row h-full min-h-0 min-w-0 overflow-hidden"
+            className="mythic-credential-search mythic-horizontal-split flex flex-fill flex-row h-full min-h-0 min-w-0 overflow-hidden"
             sizes={credentialSearchSplitSizes}
             minSize={[420, 360]}
             gutterSize={8}

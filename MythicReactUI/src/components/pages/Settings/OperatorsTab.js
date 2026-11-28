@@ -1,5 +1,5 @@
 import React from 'react';
-import {gql, useMutation, useQuery} from '@apollo/client';
+import {gql, useQuery} from '@apollo/client';
 import {Table, TableBody, TableContainer, TableHead, TableRow, Typography} from '@mui/material';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
@@ -18,6 +18,7 @@ import {
 import {snackActions} from '../../utilities/Snackbar';
 import {toLocalTime} from '../../utilities/Time';
 import {SettingsBotDialog, SettingsOperatorDialog} from './SettingsOperatorDialog';
+import {useCreateOperator} from './useCreateOperator';
 import {SettingsOperatorDetails, SettingsOperatorStatus} from './SettingsOperatorDetails';
 
 const GET_OPERATORS = gql`
@@ -40,16 +41,6 @@ const GET_OPERATORS = gql`
     }
 `;
 
-const CREATE_OPERATOR = gql`
-    mutation SettingsCreateOperator($username: String!, $password: String!, $bot: Boolean!, $email: String) {
-        createOperator(input: {username: $username, password: $password, bot: $bot, email: $email}) {
-            id
-            status
-            error
-        }
-    }
-`;
-
 const columns = ['Operator', 'Status', 'Server role', 'Last login', ''];
 const emptyOperators = [];
 
@@ -65,7 +56,7 @@ export function OperatorsTab({me, userIsAdmin}) {
         fetchPolicy: 'network-only',
         context: {suppressErrorSnackbar: true},
     });
-    const [createOperator] = useMutation(CREATE_OPERATOR, {context: {suppressErrorSnackbar: true}});
+    const createOperator = useCreateOperator();
     const operators = data?.operator ?? emptyOperators;
     const selectedOperator = operators.find((operator) => operator.id === selectedId);
     const searchText = search.trim().toLowerCase();
@@ -94,12 +85,7 @@ export function OperatorsTab({me, userIsAdmin}) {
 
     const closeCreateDialog = () => setNewAccountType(null);
     const createAccount = async (username, password, email, bot) => {
-        const {data} = await createOperator({variables: {username, password, email, bot}});
-        const result = data?.createOperator;
-        if (result?.status !== 'success') {
-            throw new Error(result?.error || 'Unable to create the account.');
-        }
-        snackActions.success(bot ? 'Bot created' : 'Operator created');
+        await createOperator(username, password, email, bot);
         closeCreateDialog();
         refetch().catch(() => snackActions.warning('Unable to refresh the operator directory.'));
     };

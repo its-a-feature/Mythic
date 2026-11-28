@@ -39,10 +39,12 @@ export function OperationTableRowNotificationsDialog(props) {
     const [complete, setComplete] = React.useState(false);
     const [bannerText, setBannerText] = React.useState("");
     const [bannerColor, setBannerColor] = React.useState("#be2a2a");
-    useQuery(GET_OperationData, {
+    const [saving, setSaving] = React.useState(false);
+    const {loading, error} = useQuery(GET_OperationData, {
       fetchPolicy: "no-cache",
       variables: {operation_id: props.id},
       onCompleted: (data) => {
+          if (!data.operation_by_pk) return;
           setName(data.operation_by_pk.name);
           setChannel(data.operation_by_pk.channel);
           setWebhook(data.operation_by_pk.webhook);
@@ -77,19 +79,25 @@ export function OperationTableRowNotificationsDialog(props) {
     const onBoolChange = (event) => {
       setComplete(event.target.checked);
     }
-    const onAccept = () =>{
-      props.onUpdateOperation({
-        operation_id: props.id,
-        name: name,
-        channel: channel,
-        webhook: webhook,
-        complete: complete,
+    const onAccept = async () => {
+      if (saving || loading || error || !name.trim()) return;
+      setSaving(true);
+      try {
+        const saved = await props.onUpdateOperation({
+          operation_id: props.id,
+          name,
+          channel,
+          webhook,
+          complete,
           banner_text: bannerText,
           banner_color: bannerColor,
-      });
-      props.onClose();
-    }
-  
+        });
+        if (saved !== false) props.onClose();
+      } finally {
+        setSaving(false);
+      }
+    };
+
   return (
     <React.Fragment>
         <DialogTitle id="form-dialog-title">Modify {name}</DialogTitle>
@@ -158,7 +166,7 @@ export function OperationTableRowNotificationsDialog(props) {
             <MythicActionButton colorMode="always" onClick={props.onClose} tone="primary" variant="contained">
             Cancel
             </MythicActionButton>
-            <MythicActionButton colorMode="always" onClick={onAccept} tone="success" variant="contained">
+            <MythicActionButton colorMode="always" onClick={onAccept} disabled={saving || loading || Boolean(error) || !name.trim()} tone="success" variant="contained">
             Update
             </MythicActionButton>
         </DialogActions>
