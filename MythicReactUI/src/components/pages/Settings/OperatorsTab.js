@@ -4,6 +4,7 @@ import {Table, TableBody, TableContainer, TableHead, TableRow, Typography} from 
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import SmartToyTwoToneIcon from '@mui/icons-material/SmartToyTwoTone';
+import {MythicOperatorName} from '../../MythicComponents/MythicOperatorName';
 import {MythicActionButton} from '../../MythicComponents/MythicActionButton';
 import {MythicChip} from '../../MythicComponents/MythicChip';
 import {MythicDialog} from '../../MythicComponents/MythicDialog';
@@ -163,12 +164,7 @@ export function OperatorsTab({me, userIsAdmin}) {
                             <TableRow key={operator.id} hover selected={selectedId === operator.id}>
                                 <MythicStyledTableCell scope="row" component="th">
                                     <div className="items-center flex flex-wrap gap-3">
-                                        {operator.account_type === 'bot' &&
-                                            <SmartToyTwoToneIcon />
-                                        }
-                                        <Typography className="text-sm font-700 wrap-anywhere">
-                                            {operator.username}
-                                        </Typography>
+                                        <MythicOperatorName operator={operator} className="text-sm font-700" />
                                         {operator.id === me.user.user_id && <MythicChip compact tone="info" label="You" />}
                                     </div>
                                 </MythicStyledTableCell>

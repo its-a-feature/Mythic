@@ -48,6 +48,7 @@ export const MythicTablePagination = ({
 export const useMythicClientPagination = ({
     items = [],
     resetKey = "",
+    resetOnCountChange = true,
     rowsPerPage = 25,
 }) => {
     const safeItems = React.useMemo(() => {
@@ -55,6 +56,7 @@ export const useMythicClientPagination = ({
     }, [items]);
     const [page, setPage] = React.useState(1);
     const totalCount = safeItems.length;
+    const resetCount = resetOnCountChange ? totalCount : 0;
     const pageCount = Math.max(1, Math.ceil(totalCount / rowsPerPage));
     const safePage = Math.min(page, pageCount);
     const pageStart = (safePage - 1) * rowsPerPage;
@@ -66,7 +68,7 @@ export const useMythicClientPagination = ({
 
     React.useEffect(() => {
         setPage(1);
-    }, [resetKey, rowsPerPage, totalCount]);
+    }, [resetKey, rowsPerPage, resetCount]);
 
     React.useEffect(() => {
         if(page > pageCount){

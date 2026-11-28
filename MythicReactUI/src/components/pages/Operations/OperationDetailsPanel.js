@@ -8,21 +8,20 @@ import {MythicChip} from '../../MythicComponents/MythicChip';
 import {MythicConfirmDialog} from '../../MythicComponents/MythicConfirmDialog';
 import {MythicDialog} from '../../MythicComponents/MythicDialog';
 import {MythicDialogSection} from '../../MythicComponents/MythicDialogLayout';
+import {MythicOperatorName} from '../../MythicComponents/MythicOperatorName';
 import {MythicStatusChip} from '../../MythicComponents/MythicStatusChip';
 import MythicTableCell from '../../MythicComponents/MythicTableCell';
 import {snackActions} from '../../utilities/Snackbar';
 import {SET_OPERATION_DELETED, UPDATE_OPERATION, syncCurrentOperationSummary} from './OperationMutations';
 import {OperationTableRowNotificationsDialog} from './OperationTableRowNotificationsDialog';
 import {OperationTableRowUpdateOperatorsDialog} from './OperationTableRowUpdateOperatorsDialog';
+import {assignmentRoleLabels} from './OperatorAssignmentDraft';
 import {useTheme} from "@mui/material/styles";
-import SmartToyTwoToneIcon from "@mui/icons-material/SmartToyTwoTone";
 
 export function OperationStatus({operation}) {
     return <MythicStatusChip compact className="flex-none"
                              status={operation.deleted ? 'deleted' : operation.complete ? 'completed' : 'active'} />;
 }
-
-const roleLabels = {lead: 'Lead', operator: 'Operator', spectator: 'Spectator'};
 
 export function OperationDetailsPanel({operation, me, onSaved, makeCurrent, switching, titleId, onClose}) {
     const theme = useTheme();
@@ -127,15 +126,14 @@ export function OperationDetailsPanel({operation, me, onSaved, makeCurrent, swit
                                 {members.map(({id, operator, view_mode}) => (
                                     <TableRow key={id}>
                                         <MythicTableCell className="wrap-anywhere">
-                                            <div className={"flex align-items gap-3"}>
-                                                {operator.account_type === 'bot' && <SmartToyTwoToneIcon />}
-                                                {operator.username}
+                                            <div className="flex items-center gap-3">
+                                                <MythicOperatorName operator={operator} />
                                                 {operator.deleted && <MythicChip color={"error"} label={"deleted"}/>}
                                                 {!operator.active && <MythicChip color={"warning"} label={"deactivated"}/>}
                                             </div>
 
                                         </MythicTableCell>
-                                        <MythicTableCell>{roleLabels[view_mode] ?? view_mode}</MythicTableCell>
+                                        <MythicTableCell>{assignmentRoleLabels[view_mode] ?? view_mode}</MythicTableCell>
                                     </TableRow>
                                 ))}
                             </TableBody>
@@ -163,9 +161,7 @@ export function OperationDetailsPanel({operation, me, onSaved, makeCurrent, swit
                 } />
             )}
             {canEdit && dialog === 'assignments' && (
-                <MythicDialog open maxWidth="lg" onClose={dismissDialog} innerDialog={
-                    <OperationTableRowUpdateOperatorsDialog id={operation.id} onClose={dismissDialog} onSaved={onSaved} />
-                } />
+                <OperationTableRowUpdateOperatorsDialog id={operation.id} onClose={dismissDialog} onSaved={onSaved} />
             )}
         </div>
     );

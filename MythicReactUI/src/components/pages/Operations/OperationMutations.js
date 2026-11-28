@@ -28,7 +28,7 @@ mutation newOperationMutation($name: String){
 }
 `;
 
-const SWITCH_OPERATION = gql`
+export const SWITCH_OPERATION = gql`
 mutation updateCurrentOpertionMutation($operator_id: Int!, $operation_id: Int!) {
   updateCurrentOperation(user_id: $operator_id, operation_id: $operation_id) {
     status

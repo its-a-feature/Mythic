@@ -149,6 +149,7 @@ query GetDashboardData($operator_id: Int!) {
     name
     complete
     id
+    admin { id }
   }
   operator(where: {id: {_eq: $operator_id}}){
     admin
@@ -1001,7 +1002,7 @@ const MyOperationsDashboardElement = ({me, data, reloadDashboard, editing, remov
         }
     });
     const [openUpdateNotifications, setOpenUpdateNotifications] = React.useState(false);
-    const [openUpdateOperators, setOpenUpdateOperators] = React.useState(false);
+    const [assignmentOperationId, setAssignmentOperationId] = React.useState(null);
     const [switchOperation, switching] = useSwitchOperation(me, reloadDashboard);
     const [updateOperation] = useMutation(UPDATE_OPERATION, {
         onCompleted: (data) => {
@@ -1126,16 +1127,12 @@ const MyOperationsDashboardElement = ({me, data, reloadDashboard, editing, remov
                                                    }
                                                </MythicTableCell>
                                                <MythicTableCell className="mythic-dashboard-table-cell-actions text-right">
-                                                   <MythicActionButton onClick={()=>{setOpenUpdateOperators(true);}}
-                                                                  disabled={me?.user?.current_operation_id !== d.operation.id}
+                                                   <MythicActionButton onClick={() => setAssignmentOperationId(d.id)}
+                                                                  aria-label={`Edit assignments for ${d.label}`}
+                                                                  disabled={me?.user?.current_operation_id !== d.id ||
+                                                                      (!me.user.admin && d.operation.admin?.id !== me.user.user_id)}
                                                                        colorMode={"hover"} tone={"info"}
                                                                   icon={<AssignmentIndIcon/>} variant="outlined">Edit</MythicActionButton>
-                                                   {openUpdateOperators &&
-                                                       <MythicDialog open={openUpdateOperators} maxHeight={"calc(80vh)"} fullWidth maxWidth={"lg"}
-                                                                     onClose={()=>{setOpenUpdateOperators(false);}}
-                                                                     innerDialog={<OperationTableRowUpdateOperatorsDialog id={d.operation.id} onClose={()=>{setOpenUpdateOperators(false);}}/>}
-                                                       />
-                                                   }
                                                </MythicTableCell>
 	                                               <MythicTableCell className="mythic-dashboard-table-cell-actions text-right">
 	                                                   {d.id === me.user.current_operation_id ? (
@@ -1167,6 +1164,10 @@ const MyOperationsDashboardElement = ({me, data, reloadDashboard, editing, remov
                                </MythicStyledTooltip>
                            }
             />
+            {assignmentOperationId !== null && (
+                <OperationTableRowUpdateOperatorsDialog id={assignmentOperationId}
+                    onClose={() => setAssignmentOperationId(null)} onSaved={reloadDashboard} />
+            )}
             {openNewOperation &&
                 <MythicDialog
                     fullWidth={true}

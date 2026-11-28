@@ -95,13 +95,19 @@ export function MythicDialog(props) {
   }, []);
   return (
     <Dialog open={props.open} onClose={handleOnClose} scroll="paper" maxWidth={props.maxWidth} fullWidth={true}
+            fullScreen={props.fullScreen}
             PaperComponent={MythicDraggableDialogPaper}
             PaperProps={{draggableHandle: "#mythic-draggable-title", draggableCancel: '[class*="MuiDialogContent-root"]', draggableOnStart: onStart, draggableOnStop: onStop}}
             style={{...props.style, ...draggedState.style}} disableEnforceFocus={true} disablePortal={false}
-            hideBackdrop={draggedState.hideBackdrop} aria-labelledby="scroll-dialog-title"
+            hideBackdrop={draggedState.hideBackdrop} aria-labelledby={props["aria-labelledby"] ?? "scroll-dialog-title"}
             aria-describedby="scroll-dialog-description"
             sx={{
-              ".MuiPaper-root": {borderRadius: "8px", backgroundColor: theme.palette.background.paper, border: `1px solid ${theme.borderColor}`, ...draggedState.paperStyle},
+              ".MuiPaper-root": {
+                borderRadius: props.fullScreen ? 0 : "8px",
+                backgroundColor: theme.palette.background.paper,
+                border: `1px solid ${theme.borderColor}`,
+                ...(props.fullScreen ? {} : draggedState.paperStyle),
+              },
               ".MuiDialog-container": {...draggedState.containerStyle},
             }}
             onMouseDown={dialogOnClick} onContextMenu={(event) => event.stopPropagation()}>

@@ -1,237 +1,337 @@
 import React from 'react';
+import {gql, useMutation, useQuery, useReactiveVar} from '@apollo/client';
+import {Alert, DialogContent, DialogTitle, Popover, Typography, useMediaQuery} from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
 import {meState} from '../../../cache';
 import {MythicActionButton} from '../../MythicComponents/MythicActionButton';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogTitle from '@mui/material/DialogTitle';
-import {gql, useMutation, useQuery} from '@apollo/client';
+import {MythicConfirmDialog} from '../../MythicComponents/MythicConfirmDialog';
+import {MythicDialog} from '../../MythicComponents/MythicDialogBase';
+import {MythicDialogBody, MythicDialogButton, MythicDialogFooter} from '../../MythicComponents/MythicDialogLayout';
+import {MythicErrorState, MythicLoadingState} from '../../MythicComponents/MythicStateDisplay';
 import {snackActions} from '../../utilities/Snackbar';
-import TableCell from '@mui/material/TableCell';
-import TableRow from '@mui/material/TableRow';
-import TableContainer from '@mui/material/TableContainer';
-import TableHead from '@mui/material/TableHead';
-import Table from '@mui/material/Table';
-import TableBody from '@mui/material/TableBody';
-import {OperationTableRowUpdateOperatorsDialogRow} from './OperationTableRowUpdateOperatorsDialogRow';
-import {
-  MythicDialogBody,
-  MythicDialogSection
-} from '../../MythicComponents/MythicDialogLayout';
+import {SWITCH_OPERATION} from './OperationMutations';
+import {getPendingAssignments, getPendingLead, getSavedAssignments, saveAssignmentDraft} from './OperatorAssignmentDraft';
+import {OperatorAssignmentPicker} from './OperatorAssignmentPicker';
+import {OperatorAssignmentReview} from './OperatorAssignmentReview';
+import {OperatorAssignmentRoster} from './OperatorAssignmentRoster';
 
-const GET_Operations = gql`
+const GET_ASSIGNMENTS = gql`
 query GetOperation($operation_id: Int!) {
-  operation_by_pk(id: $operation_id) {
-    id
-    admin {
-      username
-      id
+    operation_by_pk(id: $operation_id) {
+        id
+        name
+        admin { id username }
+        operatoroperations {
+            operator_id
+            view_mode
+            operator { id username account_type active deleted current_operation_id }
+            disabledcommandsprofile { id name }
+        }
     }
-    operatoroperations {
-      view_mode
-      operator {
+    operator(where: {active: {_eq: true}, deleted: {_eq: false}}, order_by: {username: asc}) {
+        id
         username
         account_type
-        id
-      }
-      disabledcommandsprofile {
-        name
-        id
-      }
-      id
+        active
+        deleted
+        current_operation_id
     }
-  }
-  operator(where: {active: {_eq: true}, deleted: {_eq: false}}) {
-    id
-    username
-    account_type
-    operation {
+    disabledcommandsprofile(where: {operation_id: {_eq: $operation_id}}, distinct_on: name, order_by: [{name: asc}, {id: asc}]) {
         id
         name
     }
-  }
-  disabledcommandsprofile(where: {operation_id: {_eq: $operation_id}}, distinct_on: name, order_by: {name: asc}) {
-    name
-    id
-  }
 }
 `;
-const Update_Lead = gql`
+
+const UPDATE_LEAD = gql`
 mutation updateLeadMutation($operation_id: Int!, $admin_id: Int!) {
-  updateOperation(operation_id: $operation_id, admin_id: $admin_id) {
-    status
-    error
-  }
+    updateOperation(operation_id: $operation_id, admin_id: $admin_id) { status error }
 }
 `;
-const Update_Operators = gql`
+
+const UPDATE_ASSIGNMENTS = gql`
 mutation updateOperatorViewMode($operation_id: Int!, $spectators: [Int], $operators: [Int], $add_users: [Int], $remove_users: [Int], $disabledCommands: [disabledCommand]) {
-  updateOperatorOperation(operation_id: $operation_id, add_users: $add_users, remove_users: $remove_users, view_mode_operators: $operators, view_mode_spectators: $spectators, disabled_command_map: $disabledCommands) {
-    status
-    error
-  }
-}`;
+    updateOperatorOperation(operation_id: $operation_id, add_users: $add_users, remove_users: $remove_users, view_mode_operators: $operators, view_mode_spectators: $spectators, disabled_command_map: $disabledCommands) { status error }
+}
+`;
 
-export function OperationTableRowUpdateOperatorsDialog(props) {
-    const [operators, setOperators] = React.useState([]);
-    const [admin, setAdmin] = React.useState({});
-    const [originalOperators, setOriginalOperators] = React.useState([]);
-    const [commandBlockLists, setCommandBlockLists] = React.useState([]);
-    const [saving, setSaving] = React.useState(false);
-    const {loading, error} = useQuery(GET_Operations, {variables: {operation_id: props.id}, fetchPolicy: "no-cache",
-      onCompleted: (data) => {
-        if (!data.operation_by_pk) return;
-        const allOperators = data.operator.map( (operator) => {
-          return {...operator, checked: false}
-        });
-        setOriginalOperators(data.operation_by_pk.operatoroperations);
-        setAdmin(data.operation_by_pk.admin);
-        const updateAssignments = allOperators.map( (operator) => {
-          const assigned = data.operation_by_pk.operatoroperations.find( (op) => op.operator?.id === operator.id );
-          if( assigned ){
-            if(assigned.operator.id === data.operation_by_pk.admin?.id){
-              return {...operator, checked: true, view_mode: "lead", operatoroperation_id: assigned.id, disabledcommandsprofile: assigned.disabledcommandsprofile};
-            }
-            return {...operator, checked: true, view_mode: assigned.view_mode, operatoroperation_id: assigned.id, disabledcommandsprofile: assigned.disabledcommandsprofile};
-          }
-          return {...operator, view_mode: "operator"};
-        });
-        updateAssignments.sort( (a,b) => a.username > b.username ? 1 : -1)
-        setOperators(updateAssignments);
-        const blockListNames = [...data.disabledcommandsprofile];
-        setCommandBlockLists(blockListNames)
-      },
-      onError: (data) => {
-        snackActions.error("Failed to get operational data");
-        console.error(data);
-      }
+const mutationOptions = {context: {suppressErrorSnackbar: true}};
+const activeAccount = ({active, deleted}) => active && !deleted;
+
+export function OperationTableRowUpdateOperatorsDialog({id, onClose, onSaved}) {
+    const {user} = useReactiveVar(meState);
+    const narrow = useMediaQuery((theme) => theme.breakpoints.down('sm'));
+    const titleId = React.useId();
+    const pickerTitleId = React.useId();
+    const addButton = React.useRef(null);
+    const reviewButton = React.useRef(null);
+    const reviewTitle = React.useRef(null);
+    const restoreFocus = React.useRef(null);
+    const writing = React.useRef(false);
+    const [view, setView] = React.useState('roster');
+    const [draft, setDraft] = React.useState(() => ({edits: new Map(), leadId: null}));
+    const [busy, setBusy] = React.useState(false);
+    const [saveError, setSaveError] = React.useState('');
+    const [currentTarget, setCurrentTarget] = React.useState(null);
+    const {data, previousData, loading, error, refetch} = useQuery(GET_ASSIGNMENTS, {
+        variables: {operation_id: id}, fetchPolicy: 'no-cache', notifyOnNetworkStatusChange: true,
+        ...mutationOptions,
     });
-    const [updateOperationLead] = useMutation(Update_Lead, {context: {suppressErrorSnackbar: true}});
-    const [updateOperationMembers] = useMutation(Update_Operators, {context: {suppressErrorSnackbar: true}});
-    const onAccept = async () => {
-      if (saving || loading || error) return;
-      const newAdmin = operators.find((operator) => operator.checked && operator.view_mode === "lead");
-      if (!newAdmin) {
-        snackActions.error("Choose an operation lead.");
-        return;
-      }
-      const transferringLead = newAdmin.id !== admin?.id;
-      const isGlobalAdmin = meState().user?.admin;
-      const previousLead = operators.find(({id}) => id === admin?.id);
-      if (transferringLead && !isGlobalAdmin && previousLead && (!previousLead.checked || previousLead.view_mode !== "operator")) {
-        snackActions.error("A global admin can change the outgoing lead’s assignment during a transfer.");
-        return;
-      }
-      const variables = {
-        operation_id: props.id, add_users: [], remove_users: [], operators: [], spectators: [], disabledCommands: [],
-      };
-      const existing = new Map(originalOperators.map((assignment) => [assignment.operator?.id, assignment]));
-      for (const operator of operators) {
-        const original = existing.get(operator.id);
-        if (!operator.checked) {
-          if (original) variables.remove_users.push(operator.id);
-          continue;
-        }
-        if (!original) variables.add_users.push(operator.id);
-        if (operator.view_mode !== original?.view_mode && !(!isGlobalAdmin && operator.id === admin?.id)) {
-          if (operator.view_mode === "operator") variables.operators.push(operator.id);
-          if (operator.view_mode === "spectator") variables.spectators.push(operator.id);
-        }
-        const profileId = operator.disabledcommandsprofile?.id ?? 0;
-        if (profileId !== (original?.disabledcommandsprofile?.id ?? 0)) {
-          variables.disabledCommands.push({user_id: operator.id, disabled_command_profile_id: profileId});
-        }
-      }
+    const [updateLead] = useMutation(UPDATE_LEAD, mutationOptions);
+    const [updateAssignments] = useMutation(UPDATE_ASSIGNMENTS, mutationOptions);
+    const [setCurrentOperation] = useMutation(SWITCH_OPERATION, mutationOptions);
 
-      let saved = false;
-      const transfer = async () => {
-        const {data} = await updateOperationLead({variables: {operation_id: props.id, admin_id: newAdmin.id}});
-        if (data?.updateOperation?.status !== "success") {
-          throw new Error(data?.updateOperation?.error || "Unable to transfer the operation lead.");
-        }
-        saved = true;
-        setAdmin(newAdmin);
-      };
-      setSaving(true);
-      try {
-        // Global admins retain permission after the transfer. A lead must finish other edits first.
-        if (transferringLead && isGlobalAdmin) await transfer();
-        if (Object.values(variables).some((value) => Array.isArray(value) && value.length)) {
-          const {data} = await updateOperationMembers({variables});
-          if (data?.updateOperatorOperation?.status !== "success") {
-            throw new Error(data?.updateOperatorOperation?.error || "Unable to update operator assignments.");
-          }
-          saved = true;
-        }
-        if (transferringLead && !isGlobalAdmin) await transfer();
-        snackActions.success("Operator assignments updated");
-        props.onClose();
-      } catch (error) {
-        snackActions.error(error.message);
-      } finally {
-        setSaving(false);
-        if (saved) await props.onSaved?.();
-      }
-    };
-    const updateOperator = (op) => {
-      let updates = [...operators];
-      if(op.view_mode === "lead"){
-        //make sure nobody else has this, if they do, demote them down to "operator"
-        updates = updates.map( (operator) => {
-          if(operator.view_mode === "lead"){
-            return {...operator, view_mode: "operator"}
-          }
-          return {...operator}
-        });
-      }
-      updates = updates.map( (operator) => {
-        if(operator.id === op.id){
-          return {...op};
-        }
-        return {...operator};
-      });
-      setOperators(updates);
+    const result = data ?? previousData;
+    const operation = result?.operation_by_pk;
+    const globalAdmin = Boolean(user?.admin);
+    const leadId = operation?.admin?.id;
+    const canEdit = Boolean(operation && user?.current_operation_id === id && (globalAdmin || leadId === user?.user_id));
+    const saved = getSavedAssignments(operation);
+    const pending = getPendingAssignments(draft.edits, saved);
+    const pendingLead = getPendingLead(draft.leadId, operation, saved);
+    const pendingCount = pending.size + Number(pendingLead !== null);
+    const effectiveLead = pendingLead ?? leadId;
+    const blockLists = result?.disabledcommandsprofile ?? [];
+    const blockListNames = new Map(blockLists.map(({id, name}) => [id, name]));
+    const accounts = new Map((result?.operator ?? []).map((operator) => [operator.id, operator]));
+    for (const {operator, disabledcommandsprofile} of operation?.operatoroperations ?? []) {
+        if (operator) accounts.set(operator.id, operator);
+        if (disabledcommandsprofile) blockListNames.set(disabledcommandsprofile.id, disabledcommandsprofile.name);
     }
-  return (
-    <React.Fragment>
-        <DialogTitle id="form-dialog-title">Modify Operator Assignments</DialogTitle>
-        <DialogContent dividers={true}>
-          <MythicDialogBody>
-            <MythicDialogSection title="Operator Access">
-              <TableContainer className="mythic-dialog-table-wrap" style={{marginTop: "0px"}}>
-                  <Table stickyHeader={true} size="small" style={{"tableLayout": "fixed", "maxWidth": "calc(100vw)", "overflow": "scroll"}}>
-                      <TableHead>
-                          <TableRow>
-                              <TableCell style={{width: "8rem"}}>Assigned</TableCell>
-                              <TableCell style={{}}>Operator</TableCell>
-                              <TableCell style={{width: "10rem"}}>Role</TableCell>
-                              <TableCell >Block List</TableCell>
-                              <TableCell style={{width: "4rem"}}></TableCell>
-                          </TableRow>
-                      </TableHead>
-                      <TableBody>
+    const available = (result?.operator ?? []).filter((operator) => activeAccount(operator)
+        && ['user', 'bot'].includes(operator.account_type) && !saved.has(operator.id) && !pending.has(operator.id));
+    const assignments = Array.from(accounts.values()).flatMap((operator) => {
+        const original = saved.get(operator.id);
+        const edit = pending.get(operator.id);
+        if (edit?.remove || (!original && !edit?.add)) return [];
+        const editable = canEdit && activeAccount(operator);
+        const isLead = operator.id === effectiveLead;
+        const outgoingLead = operator.id === leadId && !isLead;
+        const savedRole = original?.role === 'lead' ? 'operator' : original?.role;
+        const blockListId = edit?.blockListId ?? original?.blockListId ?? 0;
+        return [{
+            operator, editable, blockListId, blockListName: blockListNames.get(blockListId),
+            role: isLead ? 'lead' : edit?.role ?? savedRole ?? 'operator',
+            roleEditable: editable && !isLead && (!outgoingLead || globalAdmin),
+            removable: editable && !isLead && (!outgoingLead || globalAdmin),
+            transferable: editable && !isLead && operator.account_type === 'user',
+            canSetCurrent: editable && globalAdmin && original && operator.id !== user.user_id
+                && operator.account_type === 'user' && operator.current_operation_id !== id,
+            change: edit?.add ? 'Added' : (edit || (pendingLead !== null && (isLead || outgoingLead))) ? 'Changed' : null,
+        }];
+    }).sort((a, b) => a.operator.username.localeCompare(b.operator.username));
 
-                      {operators.map( (op) => (
-                          <OperationTableRowUpdateOperatorsDialogRow
-                              key={"operator" + op.id}
-                              operator={op} updateOperator={updateOperator}
-                              commandBlockLists={commandBlockLists}
-                              operation_id={props.id}
-                          />
-                      ))}
-                      </TableBody>
-                  </Table>
-              </TableContainer>
-            </MythicDialogSection>
-          </MythicDialogBody>
-        </DialogContent>
-        <DialogActions>
-            <MythicActionButton colorMode="always" onClick={props.onClose} tone="primary" variant="contained">
-            Cancel
-            </MythicActionButton>
-            <MythicActionButton colorMode="always" onClick={onAccept} disabled={saving || loading || Boolean(error)} tone="warning" variant="contained">
-            Update
-            </MythicActionButton>
-        </DialogActions>
-  </React.Fragment>
-  );
+    React.useLayoutEffect(() => {
+        if (view === 'review') reviewTitle.current?.focus();
+        if (view === 'roster' && restoreFocus.current) {
+            restoreFocus.current.current?.focus();
+            restoreFocus.current = null;
+        }
+    }, [view]);
+
+    const openView = (nextView, trigger) => {
+        restoreFocus.current = trigger;
+        setView(nextView);
+    };
+    const closeView = () => setView('roster');
+    const closeDialog = () => {
+        if (writing.current) return;
+        if (view !== 'roster') closeView();
+        else onClose();
+    };
+
+    const editMember = (operatorId, edit) => {
+        setDraft((previous) => {
+            const edits = new Map(previous.edits);
+            edits.set(operatorId, {...edits.get(operatorId), ...edit});
+            return {...previous, edits: getPendingAssignments(edits, saved)};
+        });
+    };
+    const addMembers = (operators) => {
+        setDraft((previous) => {
+            const edits = new Map(previous.edits);
+            for (const {id} of operators) edits.set(id, {add: true, role: 'operator', blockListId: 0});
+            return {...previous, edits};
+        });
+        closeView();
+    };
+    const undoMember = (operatorId) => {
+        setDraft((previous) => {
+            const edits = new Map(previous.edits);
+            edits.delete(operatorId);
+            if (previous.leadId === operatorId && !saved.has(operatorId)) {
+                edits.delete(leadId);
+                return {edits, leadId: null};
+            }
+            return {...previous, edits};
+        });
+    };
+    const transferLead = (operator) => {
+        setDraft((previous) => {
+            const edits = new Map(previous.edits);
+            const targetEdit = edits.get(operator.id);
+            if (targetEdit) {
+                const {role, ...otherEdits} = targetEdit;
+                edits.set(operator.id, otherEdits);
+            }
+            if (operator.id === leadId) {
+                const outgoingEdit = edits.get(leadId);
+                if (outgoingEdit) edits.set(leadId, {blockListId: outgoingEdit.blockListId});
+            }
+            return {edits: getPendingAssignments(edits, saved), leadId: operator.id === leadId ? null : operator.id};
+        });
+    };
+    const undoLead = () => transferLead({id: leadId});
+
+    const refreshAssignments = async () => {
+        const response = await refetch();
+        if (!response.data?.operation_by_pk) throw new Error('Unable to reload the operation assignments.');
+        return response.data.operation_by_pk;
+    };
+    const refreshParent = async () => {
+        try {
+            await onSaved?.();
+        } catch {
+            snackActions.warning('Unable to refresh the operation summary.');
+        }
+    };
+    const save = async () => {
+        if (writing.current || !canEdit || !pendingCount) return;
+        writing.current = true;
+        setBusy(true);
+        setSaveError('');
+        const {attemptedWrite, error, remaining} = await saveAssignmentDraft({
+            draft, operationId: id, globalAdmin, userId: user.user_id, reload: refreshAssignments,
+            saveLead: async (admin_id) => {
+                const {data} = await updateLead({variables: {operation_id: id, admin_id}});
+                if (data?.updateOperation?.status !== 'success') {
+                    throw new Error(data?.updateOperation?.error || 'Unable to transfer the operation lead.');
+                }
+            },
+            saveMembers: async (variables) => {
+                const {data} = await updateAssignments({variables});
+                if (data?.updateOperatorOperation?.status !== 'success') {
+                    throw new Error(data?.updateOperatorOperation?.error || 'Unable to update operator assignments.');
+                }
+            },
+        });
+        if (remaining) setDraft(remaining);
+        if (remaining && !remaining.edits.size && remaining.leadId === null) {
+            snackActions.success('Operator assignments updated');
+            onClose();
+        } else {
+            setSaveError(error || 'Some changes are still pending. Review them and save again.');
+        }
+        if (attemptedWrite) await refreshParent();
+        writing.current = false;
+        setBusy(false);
+    };
+
+    const changeCurrent = async () => {
+        if (!currentTarget || writing.current) return;
+        writing.current = true;
+        setBusy(true);
+        try {
+            const {data} = await setCurrentOperation({variables: {operator_id: currentTarget.id, operation_id: id}});
+            if (data?.updateCurrentOperation?.status !== 'success') {
+                throw new Error(data?.updateCurrentOperation?.error || 'Unable to set the current operation.');
+            }
+            setCurrentTarget(null);
+            snackActions.success(`Current operation updated for ${currentTarget.username}`);
+            await refreshAssignments();
+            await refreshParent();
+        } catch (cause) {
+            snackActions.error(cause.message);
+        } finally {
+            writing.current = false;
+            setBusy(false);
+        }
+    };
+
+    const inPicker = narrow && view === 'picker';
+    const inReview = view === 'review';
+    const picker = <OperatorAssignmentPicker operators={available} onAdd={addMembers} onClose={closeView} />;
+    return (
+        <>
+            <MythicDialog open fullScreen={narrow} maxWidth="lg" aria-labelledby={titleId} onClose={closeDialog} innerDialog={
+                <>
+                    <DialogTitle id={titleId} ref={reviewTitle} tabIndex={inReview ? -1 : undefined}
+                                 className="flex gap-4 justify-between items-start">
+                        <span className="flex flex-column min-w-0">
+                            {inPicker ? 'Add operators' : inReview ? 'Review changes' : 'Modify operator assignments'}
+                            {operation && <Typography component="span" className="text-sm text-muted">{operation.name}</Typography>}
+                        </span>
+                        <MythicActionButton iconOnly icon={<CloseIcon />} aria-label={view === 'roster' ? 'Close assignment dialog' : 'Back to roster'}
+                                            disabled={busy} onClick={closeDialog} />
+                    </DialogTitle>
+                    <DialogContent dividers sx={{display: inPicker ? 'none' : undefined}}>
+                        <MythicDialogBody compact>
+                            {saveError && <Alert severity="error">{saveError}</Alert>}
+                            {!operation ? (
+                                loading ? <MythicLoadingState title="Loading operator assignments" /> : (
+                                    <MythicErrorState title={error ? 'Unable to load operator assignments' : 'Operation unavailable'}
+                                                      actionLabel="Retry" onAction={() => refetch().catch(() => {})} />
+                                )
+                            ) : (
+                                <>
+                                    <div hidden={inReview}>
+                                        <div className="flex flex-column gap-4">
+                                            <OperatorAssignmentRoster assignments={assignments} blockLists={blockLists}
+                                                canEdit={canEdit} busy={busy} addButtonRef={addButton}
+                                                onOpenPicker={() => openView('picker', addButton)} onEdit={editMember}
+                                                onRemove={({id}) => saved.has(id) ? editMember(id, {remove: true}) : undoMember(id)}
+                                                onTransfer={transferLead} onSetCurrent={setCurrentTarget} />
+                                        </div>
+                                    </div>
+                                    {inReview && (
+                                        <OperatorAssignmentReview edits={pending} leadId={pendingLead} currentLead={operation.admin}
+                                            accounts={accounts} saved={saved} blockListNames={blockListNames} busy={busy}
+                                            undoMember={undoMember} undoLead={undoLead} />
+                                    )}
+                                </>
+                            )}
+                        </MythicDialogBody>
+                    </DialogContent>
+                    {inPicker ? picker : (
+                        <MythicDialogFooter disableSpacing className="flex-wrap gap-4 justify-between">
+                            {operation && (
+                                <div className="flex items-center flex-wrap gap-4">
+                                    <Typography className="text-sm text-muted" aria-live="polite">
+                                        {pendingCount} pending {pendingCount === 1 ? 'change' : 'changes'}
+                                    </Typography>
+                                    {inReview ? (
+                                        <MythicActionButton disabled={busy} variant="text" onClick={closeView}>Back to roster</MythicActionButton>
+                                    ) : (
+                                        <MythicActionButton ref={reviewButton} disabled={busy} variant="text" tone="primary"
+                                                            onClick={() => openView('review', reviewButton)}>Review changes</MythicActionButton>
+                                    )}
+                                </div>
+                            )}
+                            <div className="flex items-center flex-wrap gap-4">
+                                <MythicDialogButton disabled={busy} onClick={onClose}>Cancel</MythicDialogButton>
+                                <MythicDialogButton intent="primary" disabled={busy || !canEdit || !pendingCount} onClick={save}>
+                                    {busy && !currentTarget ? 'Saving…' : 'Save changes'}
+                                </MythicDialogButton>
+                            </div>
+                        </MythicDialogFooter>
+                    )}
+                    {!narrow && view === 'picker' && (
+                        <Popover open anchorEl={addButton.current} onClose={closeView} disableRestoreFocus
+                                 anchorOrigin={{vertical: 'bottom', horizontal: 'right'}}
+                                 transformOrigin={{vertical: 'top', horizontal: 'right'}}
+                                 slotProps={{paper: {role: 'dialog', 'aria-labelledby': pickerTitleId, className: 'border-subtle'}}}>
+                            <DialogTitle id={pickerTitleId}>Add operators</DialogTitle>
+                            {picker}
+                        </Popover>
+                    )}
+                </>
+            } />
+            {currentTarget && (
+                <MythicConfirmDialog open title="Set as current operation?"
+                    dialogText={`Set ${operation.name} as the current operation for ${currentTarget.username}?`}
+                    acceptText="Set as current" acceptColor="info" acceptDisabled={busy} dontCloseOnSubmit
+                    onClose={() => { if (!writing.current) setCurrentTarget(null); }} onSubmit={changeCurrent} />
+            )}
+        </>
+    );
 }
