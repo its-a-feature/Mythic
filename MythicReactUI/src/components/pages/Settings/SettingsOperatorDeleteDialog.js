@@ -29,7 +29,7 @@ export function SettingsOperatorDeleteDialog(props) {
           <MythicActionButton colorMode="always" onClick={props.onClose} tone="primary" variant="contained">
             Cancel
           </MythicActionButton>
-          <MythicActionButton colorMode="always" onClick={onAccept} tone={props.deleted ? "success": "error"} variant="contained">
+          <MythicActionButton colorMode="always" onClick={onAccept} disabled={props.saving} tone={props.deleted ? "success": "error"} variant="contained">
               {props.deleted ? "Restore": "Delete" }
           </MythicActionButton>
         </DialogActions>

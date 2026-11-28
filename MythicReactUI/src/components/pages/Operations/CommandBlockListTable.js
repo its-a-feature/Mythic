@@ -198,13 +198,11 @@ export function CommandBlockListTable(props){
     if(props?.me?.user?.current_operation_id === 0){
         return null;
     }
-    const blockListCountLabel = blockLists.length === 1 ? "1 list" : `${blockLists.length} lists`;
     return (
         <>
         <MythicPageHeader
             title={"Command Block Lists"}
             subtitle={"Control which commands are blocked for selected payload types."}
-            meta={<MythicPageHeaderChip label={blockListCountLabel} />}
             actions={
                 <MythicToolbarButton variant="contained" colorMode="hover" tone="success" onClick={()=>{setOpenNewDialog(true);}} startIcon={<AddCircleIcon />}>
                     Block List

@@ -1,6 +1,5 @@
 import React from 'react';
-import AppBar from '@mui/material/AppBar';
-import Tabs from '@mui/material/Tabs';
+import {MythicPageTabs} from "../../MythicComponents/MythicPageTabs";
 import {useNavigate} from 'react-router-dom';
 import {SearchTabTasksLabel, SearchTabTasksPanel} from './SearchTabTasks';
 import {SearchTabFilesLabel, SearchTabFilesPanel} from './SearchTabFiles';
@@ -88,27 +87,11 @@ export function Search(props){
             title={"Search"}
             subtitle={"Pivot across callbacks, tasks, files, payloads, credentials, and operation artifacts."}
           />
-          <AppBar
-            position="static"
-            color="default"
-            className={"no-box-shadow mythic-search-tabs-bar"}
-            sx={(theme) => ({
-              backgroundColor: theme.surfaces?.muted || theme.palette.background.paper,
-              border: `1px solid ${theme.table?.borderSoft || theme.borderColor}`,
-              borderRadius: `${theme.shape.borderRadius}px`,
-              overflow: "hidden",
-            })}
-          >
-            <Tabs
-              className="mythic-search-tabs"
+          <MythicPageTabs
               value={value}
               onChange={handleChange}
-              indicatorColor="primary"
-              textColor="primary"
-              variant="scrollable"
-              scrollButtons="auto"
-              aria-label="scrollable auto tabs example"
-            >
+              aria-label="Search sections"
+          >
             {
                 tabTypes.map( (tab, index) => {
                   switch (tab){
@@ -141,8 +124,7 @@ export function Search(props){
                   }
                 })
             }
-            </Tabs>
-          </AppBar>
+          </MythicPageTabs>
           {
             getTabComponent()
           }

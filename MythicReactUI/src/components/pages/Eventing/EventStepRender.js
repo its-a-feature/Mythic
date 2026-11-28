@@ -1,5 +1,5 @@
 import {MythicActionButton} from "../../MythicComponents/MythicActionButton";
-import React, {useCallback} from 'react';
+import React, {useCallback, useContext} from 'react';
 import {createPortal} from 'react-dom';
 import {gql, useQuery, useSubscription, useMutation, useLazyQuery, useReactiveVar} from '@apollo/client';
 import Typography from '@mui/material/Typography';
@@ -59,6 +59,7 @@ import {MythicChip, SquareChip} from "../../MythicComponents/MythicChip";
 import TextField from '@mui/material/TextField';
 import {meState} from "../../../cache";
 import { MythicTimestamp } from "../../MythicComponents/MythicTimestamp";
+import {MeContext} from "../../App";
 
 
 const getEventSteps = gql`
@@ -349,6 +350,7 @@ query getEventStepInstancesForUserInteraction($eventgroupinstance_id: Int!, $sta
 
 const GetTimeDuration = ({data, customStyle}) => {
     const theme = useTheme();
+    const me = useContext(MeContext);
     if(!data){
         return (
             <Typography style={{
@@ -385,9 +387,9 @@ const GetTimeDuration = ({data, customStyle}) => {
             ) : (
                 <MythicTimestamp
                     duration
-                    endTime={data?.end_timestamp}
-                    parse={"YYYY-MM-DDTHH:mm:ss.SSSSSSZ"}
+                    endTime={data?.end_timestamp ?? data.updated_at}
                     withTitle
+                    serverSkew={me?.user?.server_skew}
                     titleFormat={"YYYY-MM-DD HH:mm:ss"}
                 >
                     {data?.created_at + "Z"}
@@ -1917,7 +1919,7 @@ function EventStepInstanceDetailDialog({selectedEventStepInstance, onClose}) {
         </>
     )
 }
-function EventGroupInstanceDetailDialog({selectedEventGroupInstance, onClose}) {
+export function EventGroupInstanceDetailDialog({selectedEventGroupInstance, onClose}) {
     const [data, setData] = React.useState({});
     const {loading} = useQuery(get_eventgroupinstance, {
         fetchPolicy: "no-cache",

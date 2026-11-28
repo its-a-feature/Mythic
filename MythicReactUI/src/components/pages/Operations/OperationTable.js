@@ -150,7 +150,6 @@ export function OperationTable(props){
                     <>
                         <MythicPageHeaderChip label={visibleOperationsLabel} />
                         <MythicPageHeaderChip label={totalOperationsLabel} />
-                        {showDeleted && <MythicPageHeaderChip label="Deleted visible" />}
                     </>
                 }
                 actions={
@@ -161,12 +160,11 @@ export function OperationTable(props){
                         <MythicToolbarButton variant="outlined" colorMode="hover" tone="success" onClick={()=>{setOpenNewOperatorDialog(true);}} startIcon={<PersonAddIcon />}>
                             Operator
                         </MythicToolbarButton>
-                        <MythicToolbarToggle
+                        <MythicToolbarButton
                             checked={showDeleted}
                             onClick={() => setShowDeleted(!showDeleted)}
                             label="Deleted"
-                            activeIcon={<VisibilityIcon fontSize="small" />}
-                            inactiveIcon={<VisibilityOffIcon fontSize="small" />}
+                            icon={showDeleted ? <VisibilityIcon fontSize="small" /> : <VisibilityOffIcon fontSize="small" />}
                         />
                     </>
                 }
@@ -174,7 +172,7 @@ export function OperationTable(props){
             {openNewOperator &&
                 <MythicDialog open={openNewOperator}
                     onClose={()=>{setOpenNewOperatorDialog(false);}}
-                    innerDialog={<SettingsOperatorDialog title="New Operator" onAccept={onSubmitNewOperator} handleClose={()=>{setOpenNewOperatorDialog(false);}}  {...props}/>}
+                    innerDialog={<SettingsOperatorDialog allowInviteLink title="New Operator" onAccept={onSubmitNewOperator} handleClose={()=>{setOpenNewOperatorDialog(false);}}  {...props}/>}
                 />
             }
             {openNewOperation &&

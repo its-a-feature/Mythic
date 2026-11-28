@@ -35,7 +35,7 @@ import {
     MythicDialogGrid,
     MythicDialogSection,
     MythicFormField,
-    MythicFormSwitchRow
+    MythicFormActionRow
 } from "../../MythicComponents/MythicDialogLayout";
 
 const hostFileMutation = gql`
@@ -420,7 +420,7 @@ export function HostFileDialog(props) {
                 </MythicDialogGrid>
             </MythicDialogSection>
             <MythicDialogSection title="Download Alerts">
-                <MythicFormSwitchRow
+                <MythicFormActionRow
                     label="Download Alert"
                     description="Send an alert when the hosted file is downloaded."
                     control={<Switch color={"success"} onChange={onChangeAlert} checked={alertOnDownload} />}

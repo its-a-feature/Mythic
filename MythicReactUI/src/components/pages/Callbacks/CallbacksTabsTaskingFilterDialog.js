@@ -25,7 +25,7 @@ import {
   MythicDialogGrid,
   MythicDialogSection,
   MythicFormField,
-  MythicFormSwitchRow
+  MythicFormActionRow
 } from '../../MythicComponents/MythicDialogLayout';
 
 const ITEM_HEIGHT = 42;
@@ -250,7 +250,7 @@ export function CallbacksTabsTaskingFilterDialog(props) {
                 />
               </MythicFormField>
               <Box className="mythic-column-stack flex flex-column gap-4 min-w-0">
-                <MythicFormSwitchRow
+                <MythicFormActionRow
                   label="Only tasks with comments"
                   description="Require at least one comment."
                   control={
@@ -263,7 +263,7 @@ export function CallbacksTabsTaskingFilterDialog(props) {
                     />
                   }
                 />
-                <MythicFormSwitchRow
+                <MythicFormActionRow
                   label="Hide error tasks"
                   description="Remove tasks that are currently marked as errors."
                   control={

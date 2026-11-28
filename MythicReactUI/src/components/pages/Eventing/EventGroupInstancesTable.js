@@ -3,7 +3,7 @@ import React, {} from 'react';
 import {
     EventStepInstanceRenderDialog,
     EventStepUserInteractionDialog,
-    eventingUserInteractionStatuses
+    eventingUserInteractionStatuses, EventGroupInstanceDetailDialog
 } from "./EventStepRender";
 import {MythicStatusChip} from "../../MythicComponents/MythicStatusChip";
 import {toLocalTime} from "../../utilities/Time";
@@ -94,6 +94,10 @@ function EventGroupInstancesTableMaterialReactTablePreMemo({eventgroups, me, set
     const [openEventStepRender, setOpenEventStepRender] = React.useState(false);
     const [openUserInteractionDialog, setOpenUserInteractionDialog] = React.useState(false);
     const [openInstanceDropdown, setOpenInstanceDropdown] = React.useState(false);
+    const [openEventGroupInstanceDetails, setOpenEventGroupInstanceDetails] = React.useState({
+        open: false,
+        selectedEventGroupInstance: 0,
+    });
     const instanceDropdownRef = React.useRef({options: [], anchor: null});
     const selectedLocalInstanceID = React.useRef(0);
     const selectedLocalEventGroup = React.useRef({});
@@ -246,6 +250,19 @@ function EventGroupInstancesTableMaterialReactTablePreMemo({eventgroups, me, set
                     event?.stopPropagation();
                     onSaveToClipboard(row);
                 },
+            },
+            {
+                name: "View All Output",
+                type: "item",
+                icon: null,
+                click: ({event}) => {
+                    event?.preventDefault();
+                    event?.stopPropagation();
+                    setOpenEventGroupInstanceDetails({
+                        open: true,
+                        selectedEventGroupInstance: row.id
+                    });
+                }
             },
             ...controlOptions,
         ];
@@ -582,6 +599,17 @@ function EventGroupInstancesTableMaterialReactTablePreMemo({eventgroups, me, set
                                   <EventStepUserInteractionDialog
                                       onClose={() => { setOpenUserInteractionDialog(false); }}
                                       selectedEventGroupInstance={selectedLocalInstanceID.current}
+                                  />}
+                />
+            }
+            {openEventGroupInstanceDetails.open &&
+                <MythicDialog fullWidth={true} maxWidth="xl" open={openEventGroupInstanceDetails.open}
+                              onClose={() => {
+                                  setOpenEventGroupInstanceDetails(false);
+                              }}
+                              innerDialog={
+                                  <EventGroupInstanceDetailDialog onClose={() => { setOpenEventGroupInstanceDetails({ open: false }); }}
+                                                                  selectedEventGroupInstance={openEventGroupInstanceDetails.selectedEventGroupInstance}
                                   />}
                 />
             }

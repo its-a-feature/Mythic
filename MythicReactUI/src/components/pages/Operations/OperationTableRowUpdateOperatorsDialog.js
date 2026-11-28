@@ -217,7 +217,7 @@ export function OperationTableRowUpdateOperatorsDialog(props) {
                   <Table stickyHeader={true} size="small" style={{"tableLayout": "fixed", "maxWidth": "calc(100vw)", "overflow": "scroll"}}>
                       <TableHead>
                           <TableRow>
-                              <TableCell style={{width: "8rem"}}>Assign to Operation</TableCell>
+                              <TableCell style={{width: "8rem"}}>Assigned</TableCell>
                               <TableCell style={{}}>Operator</TableCell>
                               <TableCell style={{width: "10rem"}}>Role</TableCell>
                               <TableCell >Block List</TableCell>

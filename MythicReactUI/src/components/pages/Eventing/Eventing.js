@@ -20,7 +20,6 @@ import {CreateEventingStepper} from "./CreateEventingStepper";
 import CategoryIcon from '@mui/icons-material/Category';
 import {MythicPageBody} from "../../MythicComponents/MythicPageBody";
 import {MythicPageHeader, MythicPageHeaderChip} from "../../MythicComponents/MythicPageHeader";
-import {MythicToolbarButton, MythicToolbarToggle} from "../../MythicComponents/MythicTableToolbar";
 import {MythicChip, SquareChip} from "../../MythicComponents/MythicChip";
 import {MythicStatusChip} from "../../MythicComponents/MythicStatusChip";
 import {MythicActionButton} from "../../MythicComponents/MythicActionButton";
@@ -328,7 +327,6 @@ export function Eventing({me}){
             return (a.id > b.id) ? -1 : ((b.id > a.id) ? 1 : 0);
         });
     }, [sidebarFilter, sidebarSearch, visibleEventGroups]);
-    const selectedEventLabel = selectedEventGroup.id === 0 ? "All runs" : selectedEventGroup.name;
     return (
         <MythicPageBody>
             <MythicPageHeader
@@ -338,7 +336,6 @@ export function Eventing({me}){
                     <>
                         <MythicPageHeaderChip label={`${visibleEventGroups.length} shown`} />
                         <MythicPageHeaderChip label={`${activeEventGroups.length} active`} />
-                        <MythicPageHeaderChip label={selectedEventLabel} />
                         {showDeleted && <MythicPageHeaderChip label="Deleted visible" />}
                     </>
                 }
@@ -402,7 +399,6 @@ export function Eventing({me}){
                                         <div className="mythic-eventing-sidebar-title text-primary text-sm font-800 leading-120">Registered event groups</div>
                                         <div className="mythic-eventing-sidebar-subtitle text-xs font-600 leading-120 text-muted">Browse workflows by run state</div>
                                     </div>
-                                    <span className="mythic-eventing-sidebar-count text-xs font-800 leading-100 items-center inline-flex flex-none rounded mythic-tone-primary bg-tone-1 border border-tone-1 text-tone">{filteredEventGroups.length}/{visibleEventGroups.length}</span>
                                 </div>
                                 <TextField
                                     className="mythic-eventing-sidebar-search"

@@ -9,8 +9,7 @@ import MythicTableCell from "../../MythicComponents/MythicTableCell";
 import {PayloadTypeRow} from "./PayloadTypeCard";
 import {C2ProfilesRow} from "./C2ProfilesCard";
 import {TranslationContainerRow} from "./TranslationContainerCard";
-import AppBar from '@mui/material/AppBar';
-import Tabs from '@mui/material/Tabs';
+import {MythicPageTabs} from "../../MythicComponents/MythicPageTabs";
 import {MythicSearchTabLabel, MythicTabPanel} from "../../MythicComponents/MythicTabPanel";
 import {ConsumingServicesTableRow} from './ConsumingServicesTable';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
@@ -246,13 +245,6 @@ export function PayloadTypesC2Profiles({me}){
             <MythicPageHeader
                 title={"Installed Services"}
                 subtitle={"Review installed agents, C2 profiles, translators, integrations, and browser services."}
-                meta={
-                    <>
-                        <MythicPageHeaderChip label={currentTab} />
-                        <MythicPageHeaderChip label={`${currentContainers.length} shown`} />
-                        {showDeleted && <MythicPageHeaderChip label="Deleted visible" />}
-                    </>
-                }
                 actions={
                     <MythicActionButton
                         onClick={() => setShowDeleted(!showDeleted)}
@@ -261,70 +253,54 @@ export function PayloadTypesC2Profiles({me}){
                     />
                 }
             />
-            <AppBar
-                position="static"
-                color="default"
-                className={"no-box-shadow"}
-                sx={(theme) => ({
-                    backgroundColor: theme.surfaces?.muted || theme.palette.background.paper,
-                    border: `1px solid ${theme.table?.borderSoft || theme.borderColor}`,
-                    borderRadius: `${theme.shape.borderRadius}px`,
-                    overflow: "hidden",
-                })}
+            <MythicPageTabs
+                value={value}
+                onChange={handleChange}
+                aria-label="Installed services sections"
             >
-                <Tabs
-                    value={value}
-                    onChange={handleChange}
-                    indicatorColor="primary"
-                    textColor="primary"
-                    variant="scrollable"
-                    scrollButtons="auto"
-                    aria-label="scrollable auto tabs example"
-                >
-                    {
-                        tabTypes.map( (tab, index) => {
-                            switch (tab){
-                                case "Payload Types":
-                                    return <ContainersTabPayloadTypesLabel key={"payloadtypes"}
-                                                                           containers={getContainersForTab("Payload Types")}/>;
-                                case "C2 Profiles":
-                                    return <ContainersTabC2ProfilesLabel key={"c2profiles"}
-                                                                         containers={getContainersForTab("C2 Profiles")}/>;
-                                case "Translators":
-                                    return <ContainersTabTranslationsLabel key={"translators"}
-                                                                           containers={getContainersForTab("Translators")}/>;
-                                case "Command Augmentation":
-                                    return <ContainersTabCommandAugmentLabel key={"commandaugmentation"}
-                                                                             containers={getContainersForTab("Command Augmentation")}/>;
-                                case "3rd Party":
-                                    return <ContainersTab3rdPartyLabel key={"3rdpartyservice"}
-                                                                       containers={getContainersForTab("3rd Party")} />;
-                                case "Webhooks":
-                                    return <ContainersTabWebhooksLabel key={"webhooks"}
-                                                                       containers={getContainersForTab("Webhooks")}/>;
-                                case "Loggers":
-                                    return <ContainersTabLoggersLabel key={"loggers"}
-                                                                      containers={getContainersForTab("Loggers")}/>;
-                                case "Eventing":
-                                    return <ContainersTabEventingLabel key={"eventing"}
-                                                                       containers={getContainersForTab("Eventing")}/>;
-                                case "Auth":
-                                    return <ContainersTabAuthLabel key={"auth"}
-                                                                   containers={getContainersForTab("Auth")}/>;
-                                case "Chat":
-                                    return <ContainersTabChatLabel key={"chat"}
-                                                                   containers={getContainersForTab("Chat")}/>;
-                                case "Browsers":
-                                    return <ContainersTabBrowsersLabel key={"browsers"}
-                                                                   containers={getContainersForTab("Browsers")}/>;
+                {
+                    tabTypes.map( (tab, index) => {
+                        switch (tab){
+                            case "Payload Types":
+                                return <ContainersTabPayloadTypesLabel key={"payloadtypes"}
+                                                                       containers={getContainersForTab("Payload Types")}/>;
+                            case "C2 Profiles":
+                                return <ContainersTabC2ProfilesLabel key={"c2profiles"}
+                                                                     containers={getContainersForTab("C2 Profiles")}/>;
+                            case "Translators":
+                                return <ContainersTabTranslationsLabel key={"translators"}
+                                                                       containers={getContainersForTab("Translators")}/>;
+                            case "Command Augmentation":
+                                return <ContainersTabCommandAugmentLabel key={"commandaugmentation"}
+                                                                         containers={getContainersForTab("Command Augmentation")}/>;
+                            case "3rd Party":
+                                return <ContainersTab3rdPartyLabel key={"3rdpartyservice"}
+                                                                   containers={getContainersForTab("3rd Party")} />;
+                            case "Webhooks":
+                                return <ContainersTabWebhooksLabel key={"webhooks"}
+                                                                   containers={getContainersForTab("Webhooks")}/>;
+                            case "Loggers":
+                                return <ContainersTabLoggersLabel key={"loggers"}
+                                                                  containers={getContainersForTab("Loggers")}/>;
+                            case "Eventing":
+                                return <ContainersTabEventingLabel key={"eventing"}
+                                                                   containers={getContainersForTab("Eventing")}/>;
+                            case "Auth":
+                                return <ContainersTabAuthLabel key={"auth"}
+                                                               containers={getContainersForTab("Auth")}/>;
+                            case "Chat":
+                                return <ContainersTabChatLabel key={"chat"}
+                                                               containers={getContainersForTab("Chat")}/>;
+                            case "Browsers":
+                                return <ContainersTabBrowsersLabel key={"browsers"}
+                                                               containers={getContainersForTab("Browsers")}/>;
 
-                                default:
-                                    return null;
-                            }
-                        })
-                    }
-                </Tabs>
-            </AppBar>
+                            default:
+                                return null;
+                        }
+                    })
+                }
+            </MythicPageTabs>
             {
                 getTabComponent()
             }

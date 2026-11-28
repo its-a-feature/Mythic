@@ -3026,9 +3026,6 @@ html, #root {
     justify-content: center;
     margin: 0 !important;
 }
-.mythic-search-tabs .MuiTabs-flexContainer {
-    flex-wrap: nowrap;
-}
 .mythic-search-result-label, .mythic-installed-service-detail-label, .mythic-installed-service-browser-metric > span:first-child {
     color: var(--mythic-color-text-muted);
     font-size: 0.625rem;
@@ -3900,15 +3897,19 @@ html, #root {
     color: var(--mythic-color-text-base) !important;
     padding: 0.25rem 0.5rem;
 }
-.mythic-search-tabs-bar.MuiPaper-root {
+.mythic-page-tabs-bar.MuiPaper-root {
     background-image: var(--mythic-gradient-section);
 }
-.mythic-search-tabs.MuiTabs-root {
+.mythic-page-tabs.MuiTabs-root {
     min-height: 42px;
 }
-.mythic-search-tabs .MuiTab-root {
+.mythic-page-tabs .MuiTabs-list {
+    flex-wrap: nowrap;
+}
+.mythic-page-tabs .MuiTab-root {
     min-height: 42px;
     padding: 0.5rem 0.75rem;
+    white-space: nowrap;
 }
 .mythic-chat-layout {
     overflow: visible;

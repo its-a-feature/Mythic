@@ -150,7 +150,7 @@ export function MythicFormNote({children, className, ...props}) {
     );
 }
 
-export function MythicFormSwitchRow({control, label, description, className, ...props}) {
+export function MythicFormActionRow({control, label, description, className, ...props}) {
     return (
         <Box className={joinClasses("mythic-form-switch-row py-5 px-6 items-center flex gap-6 justify-between min-w-0 w-full rounded bg-surface border-subtle", className)} {...props}>
             <Box sx={{minWidth: 0}}>

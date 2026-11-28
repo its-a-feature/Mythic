@@ -18,9 +18,11 @@ export const handleAuthLink = async (event, href) => {
             const fileURL = window.URL.createObjectURL(blob);
             const link = document.createElement('a');
             link.href = fileURL;
-            const filename = response.headers.get("content-disposition");
-            console.log(filename, filename.split('filename=')[1]);
-            link.download = filename.split('filename=')[1].replaceAll('"', "");
+            const disposition = response.headers.get("content-disposition");
+            const encodedFilename = disposition?.match(/^attachment;\s*filename\*=UTF-8''([^;]+)/i)?.[1];
+            link.download = encodedFilename
+                ? decodeURIComponent(encodedFilename.replaceAll("+", " "))
+                : (disposition?.split('filename=')[1] ?? "").replaceAll('"', "");
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
