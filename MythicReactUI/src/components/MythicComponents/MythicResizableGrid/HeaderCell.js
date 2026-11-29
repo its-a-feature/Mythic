@@ -16,12 +16,14 @@ const HeaderCell = ({
     sortDirection,
     headerNameKey = "name",
     isResizing = false,
+    keyboardSort = false,
+    filtered,
     onResizePointerDown = () => {},
     VariableSizeGridProps: { style, rowIndex, columnIndex, data },
 }) => {
     const dropdownAnchorRef = React.useRef(null);
     const item = data.items[rowIndex][columnIndex];
-    const isFiltered = item?.filtered || false;
+    const isFiltered = filtered ?? item?.filtered ?? false;
     const isSorted = sortIndicatorIndex === columnIndex;
     const HeaderSortIcon = sortDirection === 'ASC' ? KeyboardArrowUpIcon : KeyboardArrowDownIcon;
     const headerLabel = item?.[headerNameKey] || "";
@@ -126,7 +128,15 @@ const HeaderCell = ({
             title={typeof headerLabel === "string" ? headerLabel : undefined}
         >
             <Box className={classes.headerContent}>
-                <Typography className={`${classes.cellInner} ${classes.headerLabel}`} component='div' variant='body1'>
+                <Typography className={`${classes.cellInner} ${classes.headerLabel}`} component='div' variant='body1'
+                            role={keyboardSort && !item.disableSort ? 'button' : undefined}
+                            tabIndex={keyboardSort && !item.disableSort ? 0 : undefined}
+                            onKeyDown={keyboardSort && !item.disableSort ? (event) => {
+                                if (event.key === 'Enter' || event.key === ' ') {
+                                    event.preventDefault();
+                                    handleClick(event);
+                                }
+                            } : undefined}>
                     {typeof headerLabel === "string" ? headerLabel : headerLabel}
                 </Typography>
                 <Box className={classes.headerActions}>

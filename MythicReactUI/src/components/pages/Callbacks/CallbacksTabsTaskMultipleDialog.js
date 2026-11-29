@@ -8,8 +8,7 @@ import {TaskFromUIButton} from './TaskFromUIButton';
 import {CallbacksTabsTaskingInput} from "./CallbacksTabsTaskingInput";
 import { validate as uuidValidate } from 'uuid';
 import {snackActions} from "../../utilities/Snackbar";
-import  DialogContentText  from '@mui/material/DialogContentText';
-import {CallbacksTabsSelectTable} from "./CallbacksTabsSelectTable";
+import {CallbackPicker, useCallbackPickerSelection} from "./CallbackPicker";
 
 
 const callbacksAndFeaturesQuery = gql`
@@ -42,25 +41,21 @@ export function CallbacksTabsTaskMultipleDialog({onClose, callback}) {
     const [openTaskingButton, setOpenTaskingButton] = React.useState(false);
     const taskingData = React.useRef({});
     const finalTaskedParameters = React.useRef(null);
-    const [initialData, setInitialData] = React.useState([]);
-    const selectedData = React.useRef([]);
-    const {loading} = useQuery(callbacksAndFeaturesQuery, {variables: {payloadtype_id: callback.payload.payloadtype.id},
+    const {data, loading, error, refetch} = useQuery(callbacksAndFeaturesQuery, {variables: {payloadtype_id: callback.payload.payloadtype.id},
       fetchPolicy: "no-cache",
-      onCompleted: (data) => {
-          setInitialData(data.callback.map( c => {
-          const display = `${c.id} - ${c.user}${c.integrity_level > 2 ? "*" : ""}@${c.host} (${c.pid}) - ${c.description}`;
-          return {...c, display};
-        }));
-      }
+      notifyOnNetworkStatusChange: true,
+      context: {suppressErrorSnackbar: true},
     });
+    const {selectedRows, selection} = useCallbackPickerSelection(data?.callback);
+    const canSubmit = selectedRows.length > 0 && !loading && !error;
     const submitTasking = () => {
       //console.log("selectedFeature", selectedFeature)
-      if(selectedData.current.length === 0){
+      if(!canSubmit){
         //onClose();
           snackActions.warning("No callbacks selected");
         return;
       }
-        const callbacks = selectedData.current.map( c => c.display_id)
+        const callbacks = selectedRows.map( c => c.display_id)
         if(callbacks.length > 0){
             if(finalTaskedParameters.current){
                 taskingData.current = {...taskingData.current, callback_display_ids: callbacks, openDialog: false, parameters: finalTaskedParameters.current};
@@ -80,7 +75,7 @@ export function CallbacksTabsTaskMultipleDialog({onClose, callback}) {
     }
     const onSubmitCommandLine = (message, cmd, parsed, force_parsed_popup, cmdGroupNames, previousTaskingLocation, taskReferenceOptions={}) => {
         //console.log(message, cmd, parsed);
-        if(selectedData.current.length === 0){
+        if(!canSubmit){
             //onClose();
             snackActions.warning("No callbacks selected");
             return;
@@ -191,7 +186,7 @@ export function CallbacksTabsTaskMultipleDialog({onClose, callback}) {
         }
     }
     const onSubmitAliasCommandLine = (message) => {
-        if(selectedData.current.length === 0){
+        if(!canSubmit){
             snackActions.warning("No callbacks selected");
             return;
         }
@@ -221,25 +216,22 @@ export function CallbacksTabsTaskMultipleDialog({onClose, callback}) {
   return (
       <React.Fragment>
           <DialogTitle id="form-dialog-title">Task Multiple {callback.payload.payloadtype.name} Callbacks at Once</DialogTitle>
-          <DialogContentText style={{textAlign: "center"}}>
-              <b>Note: </b> Last checkin times are based on when this window opened and won't refresh.
-          </DialogContentText>
-          <CallbacksTabsSelectTable
+          <CallbackPicker
               includeAgent={false}
-              initialData={initialData}
+              rows={data?.callback}
               loading={loading}
-              selectedData={selectedData}
-              sortModel={{ field: 'display_id', sort: 'desc' }}
-              tableId="task-multiple-callbacks-table"
-              tableLabel={`Task multiple ${callback.payload.payloadtype.name} callbacks`}
+              error={error}
+              refetch={refetch}
+              selection={selection}
+              label={`Task multiple ${callback.payload.payloadtype.name} callbacks`}
           />
-          <Grid size={12}>
-              <CallbacksTabsTaskingInput filterTasks={false} onSubmitFilter={()=>{}} onSubmitCommandLine={onSubmitCommandLine} onSubmitAliasCommandLine={onSubmitAliasCommandLine}
+          <Grid size={12} className="px-6">
+              <CallbacksTabsTaskingInput filterTasks={false} submitDisabled={!canSubmit} onSubmitFilter={()=>{}} onSubmitCommandLine={onSubmitCommandLine} onSubmitAliasCommandLine={onSubmitAliasCommandLine}
                                          changeSelectedToken={changeSelectedToken}
                                          payloadtype_name={callback.payload.payloadtype.name}
                                          hide_context={true}
                                          filterOptions={{}} callback_id={callback.id} callback_display_id={callback.display_id}
-                                         operation_id={callback.operation_id || initialData[0]?.operation_id}
+                                         operation_id={callback.operation_id || data?.callback?.[0]?.operation_id}
                                          callback_os={callback.payload.os} parentMountedRef={mountedRef} />
           </Grid>
           {openTaskingButton && 

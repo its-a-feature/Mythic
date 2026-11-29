@@ -5,6 +5,7 @@ import useScrollbarSize from 'react-scrollbar-size';
 import { VariableSizeGrid } from 'react-window';
 import HeaderCell from './HeaderCell';
 import Cell from './Cell';
+import {getGridSelectionState, GridSelectionCheckbox, setGridRowsSelected} from './GridSelection';
 import {classes} from './styles';
 import {GetMythicSetting, useSetMythicSetting} from "../MythicSavedUserSetting";
 import FitScreenIcon from '@mui/icons-material/FitScreen';
@@ -202,14 +203,26 @@ const getAutosizedColumnWidth = ({column, columnIndex, headerNameKey, items}) =>
 };
 
 const CellRendererPreMemo = ({ style, rowIndex, columnIndex, data }) => {
-    return rowIndex === 0 ? null : <Cell style={style} rowIndex={rowIndex} columnIndex={columnIndex} data={data} />;
+    if (rowIndex === 0) return null;
+    const dataColumnIndex = data.selection ? columnIndex - 1 : columnIndex;
+    return <Cell style={style} rowIndex={rowIndex} columnIndex={dataColumnIndex} data={data} />;
 };
 const CellRenderer = React.memo(CellRendererPreMemo);
+const getCellKey = ({rowIndex, columnIndex, data}) => {
+    const dataIndex = data.selection ? columnIndex - 1 : columnIndex;
+    const column = data.columns[dataIndex];
+    const rowKey = rowIndex === 0 ? null : data.rowIds[rowIndex - 1];
+    return JSON.stringify([rowKey, column?.key ?? column?.name ?? dataIndex]);
+};
+const GridScrollRegion = React.forwardRef(function GridScrollRegion(props, ref) {
+    const {ariaLabel} = useContext(HeaderCellContext);
+    return <div {...props} ref={ref} role="region" aria-label={ariaLabel} tabIndex={0} />;
+});
 const innerElementType = React.forwardRef(({ children, style }, ref) => {
     const HeaderCellData = useContext(HeaderCellContext);
     const resizingColumnIndex = HeaderCellData.resizingColumnIndex;
     const resizeGuideLeft = resizingColumnIndex >= 0 ?
-        HeaderCellData.columnWidths.slice(0, resizingColumnIndex + 1).reduce((a, b) => a + b, 0) :
+        HeaderCellData.columnWidths.slice(0, resizingColumnIndex + 1).reduce((a, b) => a + b, HeaderCellData.selectionWidth) :
         -1;
     const onHeaderDoubleClick = React.useCallback( (e, columnIndex) => {
         if (HeaderCellData.columns[columnIndex].disableAutosize) return;
@@ -223,8 +236,18 @@ const innerElementType = React.forwardRef(({ children, style }, ref) => {
                 style={{
                     height: HeaderCellData.getRowHeight(0),
                 }}>
+                {HeaderCellData.selection && (
+                    <div className={`${classes.headerCell} items-center flex justify-center`}
+                         style={{position: 'absolute', width: HeaderCellData.selectionWidth, height: '100%'}}>
+                        <GridSelectionCheckbox label={HeaderCellData.selection.allLabel}
+                            {...getGridSelectionState(HeaderCellData.rowIds, HeaderCellData.selection.selectedIds)}
+                            onChange={(checked) => HeaderCellData.selection.onChange(
+                                setGridRowsSelected(HeaderCellData.selection.selectedIds, HeaderCellData.rowIds, checked)
+                            )} />
+                    </div>
+                )}
                 {HeaderCellData.columns.map((column, i) => {
-                    const leftOffset = HeaderCellData.columnWidths.slice(0, i).reduce((a, b) => a + b, 0);
+                    const leftOffset = HeaderCellData.columnWidths.slice(0, i).reduce((a, b) => a + b, HeaderCellData.selectionWidth);
                     return (
                         <HeaderCell
                             key={i}
@@ -235,6 +258,8 @@ const innerElementType = React.forwardRef(({ children, style }, ref) => {
                             sortIndicatorIndex={HeaderCellData.sortIndicatorIndex}
                             sortDirection={HeaderCellData.sortDirection}
                             isResizing={HeaderCellData.resizingColumnIndex === i}
+                            keyboardSort={Boolean(HeaderCellData.ariaLabel && HeaderCellData.onClickHeader)}
+                            filtered={HeaderCellData.filteredColumnKeys?.includes(column.key)}
                             onResizePointerDown={HeaderCellData.startColumnResize}
                             VariableSizeGridProps={{
                                 style: {
@@ -287,17 +312,24 @@ const ResizableGridWrapper = ({
     widthMeasureKey,
     callbackTableGridRef,
     onRowClick,
+    rowIds,
+    selection,
+    ariaLabel,
+    filteredColumnKeys,
     ...AutoSizerProps
 }) => {
     /* Hooks */
     const { width: scrollbarWidth } = useScrollbarSize();
+    const selectionColumnCount = selection ? 1 : 0;
+    const selectionWidth = selectionColumnCount * MIN_COLUMN_WIDTH;
+    const availableWidth = AutoSizerProps.width - scrollbarWidth - selectionWidth;
     const localColumnsRef = React.useRef(columns);
     const initialSavedWidths = name === undefined ? [] : GetMythicSetting({setting_name: `${name}_column_widths`, default_value: {}, output: "json-array"});
     const savedColumnWidths = Array.isArray(initialSavedWidths) ? initialSavedWidths : [];
     const [columnWidths, setColumnWidths] = useState(() => getInitialColumnWidths({
         columns,
         savedWidths: savedColumnWidths,
-        totalWidth: AutoSizerProps.width - scrollbarWidth,
+        totalWidth: availableWidth,
     }));
     const gridUUID = React.useMemo( () => GetShortRandomString(), []);
     const gridRef = useRef(null);
@@ -324,6 +356,9 @@ const ResizableGridWrapper = ({
         },
         [columnWidths]
     );
+    const getRenderedColumnWidth = useCallback((index) => (
+        selectionColumnCount && index === 0 ? selectionWidth : getColumnWidth(index - selectionColumnCount)
+    ), [getColumnWidth, selectionColumnCount, selectionWidth]);
     const getRowHeight = useCallback(
         (index) => {
             if(index === 0){
@@ -341,20 +376,20 @@ const ResizableGridWrapper = ({
         const updatedColumnWidths = getInitialColumnWidths({
             columns,
             savedWidths: [],
-            totalWidth: AutoSizerProps.width - scrollbarWidth,
+            totalWidth: availableWidth,
         });
         const didUpdateWidths = setColumnWidthsAndRef(updatedColumnWidths);
         if(didUpdateWidths && name !== undefined){
             updateSetting({setting_name: `${name}_column_widths`, value: updatedColumnWidths, broadcast: false});
         }
 
-    }, [scrollbarWidth, columns, AutoSizerProps.width, localColumnsRef.current, setColumnWidthsAndRef]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [availableWidth, columns, localColumnsRef.current, setColumnWidthsAndRef]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
         if(gridRef.current){
-            gridRef.current.resetAfterColumnIndex(lastResetColumnIndexRef.current, true);
+            gridRef.current.resetAfterColumnIndex(selectionColumnCount ? 0 : lastResetColumnIndexRef.current, true);
         }
-    }, [columnWidths]);
+    }, [columnWidths, selectionColumnCount]);
 
     /* Event Handlers */
 
@@ -492,13 +527,13 @@ const ResizableGridWrapper = ({
         const updatedColumnWidths = getInitialColumnWidths({
             columns,
             savedWidths: [],
-            totalWidth: AutoSizerProps.width - scrollbarWidth,
+            totalWidth: availableWidth,
         });
         const didUpdateWidths = setColumnWidthsAndRef(updatedColumnWidths, 0);
         if(didUpdateWidths && name !== undefined){
             updateSetting({setting_name: `${name}_column_widths`, value: updatedColumnWidths, broadcast: false});
         }
-    }, [AutoSizerProps.width, columns, name, scrollbarWidth, setColumnWidthsAndRef, updateSetting]);
+    }, [availableWidth, columns, name, setColumnWidthsAndRef, updateSetting]);
     const headerContextMenuOptions = React.useMemo( () => {
         const sizingOptions = [
             {
@@ -545,6 +580,7 @@ const ResizableGridWrapper = ({
         "resizingColumnIndex": resizingColumnIndex,
         "startColumnResize": startColumnResize,
         "itemsWithHeader": itemsWithHeader,
+        rowIds, selection, selectionWidth, ariaLabel, filteredColumnKeys,
     };
     return (
         <>
@@ -553,15 +589,17 @@ const ResizableGridWrapper = ({
                     className={classes.grid}
                     height={Math.max(1, AutoSizerProps.height)}
                     width={AutoSizerProps.width}
-                    columnCount={columns.length}
-                    columnWidth={getColumnWidth}
+                    columnCount={columns.length + selectionColumnCount}
+                    columnWidth={getRenderedColumnWidth}
                     headerNameKey={headerNameKey}
                     rowCount={itemsWithHeader.length}
                     rowHeight={getRowHeight}
                     itemData={{ items: itemsWithHeader,
                         onDoubleClickRow, gridUUID,
-                        rowContextMenuOptions, onRowClick,
+                        rowContextMenuOptions, onRowClick, rowIds, selection, columns,
                         onRowContextMenuClick}}
+                    itemKey={rowIds ? getCellKey : undefined}
+                    outerElementType={ariaLabel ? GridScrollRegion : undefined}
                     innerElementType={innerElementType}
                     overscanRowCount={20}
                     useIsScrolling={false}
@@ -590,6 +628,10 @@ const MythicResizableGrid = ({
     headerRowHeight = 20,
     callbackTableGridRef,
     onRowClick,
+    rowIds,
+    selection,
+    ariaLabel,
+    filteredColumnKeys,
     name,
 }) => {
     return (
@@ -613,6 +655,10 @@ const MythicResizableGrid = ({
                         rowContextMenuOptions={rowContextMenuOptions}
                         onRowContextMenuClick={onRowContextMenuClick}
                         onRowClick={onRowClick}
+                        rowIds={rowIds}
+                        selection={rowIds ? selection : undefined}
+                        ariaLabel={ariaLabel}
+                        filteredColumnKeys={filteredColumnKeys}
                         {...AutoSizerProps}
                     />
                 )}
@@ -638,6 +684,15 @@ MythicResizableGrid.propTypes = {
     onDoubleClickRow: PropTypes.func,
     contextMenuOptions: PropTypes.array,
     rowContextMenuOptions: PropTypes.array,
+    rowIds: PropTypes.arrayOf(PropTypes.oneOfType([PropTypes.number, PropTypes.string])),
+    selection: PropTypes.shape({
+        selectedIds: PropTypes.instanceOf(Set).isRequired,
+        onChange: PropTypes.func.isRequired,
+        allLabel: PropTypes.string.isRequired,
+        getRowLabel: PropTypes.func.isRequired,
+    }),
+    ariaLabel: PropTypes.string,
+    filteredColumnKeys: PropTypes.arrayOf(PropTypes.string),
     rowHeight: PropTypes.number,
     headerRowHeight: PropTypes.number,
     headerNameKey: PropTypes.string,

@@ -2,6 +2,7 @@ import React, { useCallback } from 'react';
 import {classes} from './styles';
 import ClickAwayListener from '@mui/material/ClickAwayListener';
 import {Dropdown, DropdownMenuItem, DropdownNestedMenuItem} from "../MythicNestedMenus";
+import {GridSelectionCheckbox, setGridRowsSelected} from './GridSelection';
 
 const CellPreMemo = ({ style, rowIndex, columnIndex, data  }) => {
     const [openContextMenu, setOpenContextMenu] = React.useState(false);
@@ -10,6 +11,11 @@ const CellPreMemo = ({ style, rowIndex, columnIndex, data  }) => {
     const [contextMenuOptions, setContextMenuOptions] = React.useState(data?.rowContextMenuOptions || []);
     const dropdownAnchorRef = React.useRef(null);
     const item = data.items[rowIndex][columnIndex];
+    const rowId = data.rowIds?.[rowIndex - 1];
+    const selection = data.selection;
+    const selectionCell = columnIndex === -1;
+    const selected = selection?.selectedIds.has(rowId);
+    const selectRow = (checked) => selection.onChange(setGridRowsSelected(selection.selectedIds, [rowId], checked));
     const cellStyle = item?.props?.cellData?.cellStyle || {};
     const rowStyle = data.items[rowIndex][columnIndex]?.props?.rowData?.rowStyle || {};
     const contextMenuLocationRef = React.useRef({x: 0, y: 0});
@@ -26,22 +32,28 @@ const CellPreMemo = ({ style, rowIndex, columnIndex, data  }) => {
         (e) => {
             e.preventDefault();
             e.stopPropagation();
-            data.onDoubleClickRow(e, rowIndex - 1, data.items[rowIndex][columnIndex]?.props?.rowData); // minus 1 to account for header row
+            data.onDoubleClickRow?.(e, rowIndex - 1, data.items[rowIndex][columnIndex]?.props?.rowData); // minus 1 to account for header row
         },
         [columnIndex, data, rowIndex]
     );
     const handleClick = (event) => {
+        if (selection) {
+            if (!event.target.closest('button, input, a, select, textarea, [role="button"], [role="checkbox"]')) {
+                selectRow(!selected);
+            }
+            return;
+        }
         event.preventDefault();
         event.stopPropagation();
         if(data.onRowClick){
-            data.onRowClick({event, rowDataStatic: data.items[rowIndex][columnIndex]?.props?.rowData})
+            data.onRowClick({event, rowId, rowDataStatic: data.items[rowIndex][columnIndex]?.props?.rowData})
         }
     };
-    const selectedClass = data.items[rowIndex][columnIndex]?.props?.rowData?.selected ? "selectedCallback" : "";
+    const selectedClass = (selection ? selected : item?.props?.rowData?.selected) ? "selectedCallback" : "";
     const customRowClass = data.items[rowIndex][columnIndex]?.props?.rowData?.rowClassName || "";
-    const rowFirstCellClass = columnIndex === 0 ? classes.rowFirstCell : "";
+    const rowFirstCellClass = columnIndex === (selection ? -1 : 0) ? classes.rowFirstCell : "";
     const rowLastCellClass = columnIndex === data.items[rowIndex].length - 1 ? classes.rowLastCell : "";
-    const rowInteractiveClass = data.onRowClick ? classes.rowInteractive : "";
+    const rowInteractiveClass = data.onRowClick || selection ? classes.rowInteractive : "";
     const setHoveredRow = useCallback((enabled) => {
         updateRowClass(classes.hoveredRow, enabled);
     }, [updateRowClass]);
@@ -109,15 +121,17 @@ const CellPreMemo = ({ style, rowIndex, columnIndex, data  }) => {
     return (
         <div style={{...style, ...cellStyle, ...rowStyle}}
             className={`${classes.cell} ${rowClassName} ${rowHighlight} ${selectedClass} ${customRowClass} ${rowFirstCellClass} ${rowLastCellClass} ${rowInteractiveClass}`}
-            onDoubleClick={handleDoubleClick}
+            onDoubleClick={selectionCell ? undefined : handleDoubleClick}
             onClick={handleClick}
             onMouseEnter={onMouseEnter}
             onMouseLeave={onMouseLeave}
-            onContextMenu={handleContextClick} 
+            onContextMenu={selectionCell ? undefined : handleContextClick}
             ref={dropdownAnchorRef}
             >
-            <div className={classes.cellInner} style={{height: style.height}}>
-                {item}
+            <div className={selectionCell ? "items-center flex justify-center h-full" : classes.cellInner} style={{height: style.height}}>
+                {selectionCell ? (
+                    <GridSelectionCheckbox label={selection.getRowLabel(rowId)} checked={selected} onChange={selectRow} />
+                ) : item}
             </div>
             <ContextMenu dropdownAnchorRef={dropdownAnchorRef} contextMenuOptions={contextMenuOptions}
                 disableFilterMenu={item?.disableFilterMenu} openContextMenu={openContextMenu}

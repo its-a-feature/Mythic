@@ -84,41 +84,46 @@ query getCustomBrowsersQuery{
 }
 `);
 export const ipCompare = (a, b) => {
-    let aJSON = JSON.parse(a);
-    if(aJSON.length === 0){return 0}
-    let bJSON = JSON.parse(b);
-    if(bJSON.length === 0){return 0}
-    let aPieces = aJSON[0].split("/");
-    if(aPieces.length === 0){return 0}
-    let bPieces = bJSON[0].split("/");
-    if(bPieces.length === 0){return 0}
-    // now we're only looking at the address and not the cidr notation if it exists
-    let aIsIPv4 = aPieces[0].includes(".");
-    let aIsIPv6 = aPieces[0].includes(":");
-    let bIsIPv4 = bPieces[0].includes(".");
-    let bIsIPv6 = bPieces[0].includes(":");
-    if(aIsIPv4 && bIsIPv4){
-        // we have two ipv4 addresses
-        let aNums = aPieces[0].split(".").map( c => Number(c))
-        let bNums = bPieces[0].split(".").map( c => Number(c))
-        for(let i = 0; i < aNums.length; i++){
-            if(aNums[i] < bNums[i]){return -1}
-            else if(aNums[i] > bNums[i]){return 1}
+    try{
+        let aJSON = JSON.parse(a);
+        if(aJSON.length === 0){return 0}
+        let bJSON = JSON.parse(b);
+        if(bJSON.length === 0){return 0}
+        let aPieces = aJSON[0].split("/");
+        if(aPieces.length === 0){return 0}
+        let bPieces = bJSON[0].split("/");
+        if(bPieces.length === 0){return 0}
+        // now we're only looking at the address and not the cidr notation if it exists
+        let aIsIPv4 = aPieces[0].includes(".");
+        let aIsIPv6 = aPieces[0].includes(":");
+        let bIsIPv4 = bPieces[0].includes(".");
+        let bIsIPv6 = bPieces[0].includes(":");
+        if(aIsIPv4 && bIsIPv4){
+            // we have two ipv4 addresses
+            let aNums = aPieces[0].split(".").map( c => Number(c))
+            let bNums = bPieces[0].split(".").map( c => Number(c))
+            for(let i = 0; i < aNums.length; i++){
+                if(aNums[i] < bNums[i]){return -1}
+                else if(aNums[i] > bNums[i]){return 1}
+            }
+            return 0;
+        } else if(aIsIPv4 && bIsIPv6) {
+            return -1; // always sorting IPv4 before IPv6
+        } else if(aIsIPv6 && bIsIPv4) {
+            return 1; // always sorting IPv4 before IPv6
+        } else if(aIsIPv6 && bIsIPv6) {
+            // we have two ipv6 addresses
+            let aNums = ip6.normalize(aPieces[0]).split(":").map( c => Number(c))
+            let bNums = ip6.normalize(bPieces[0]).split(":").map( c => Number(c))
+            for(let i = 0; i < aNums.length; i++){
+                if(aNums[i] < bNums[i]){return -1}
+                else if(aNums[i] > bNums[i]){return 1}
+            }
+            return 0;
         }
-        return 0;
-    } else if(aIsIPv4 && bIsIPv6) {
-        return -1; // always sorting IPv4 before IPv6
-    } else if(aIsIPv6 && bIsIPv4) {
-        return 1; // always sorting IPv4 before IPv6
-    } else if(aIsIPv6 && bIsIPv6) {
-        // we have two ipv6 addresses
-        let aNums = ip6.normalize(aPieces[0]).split(":").map( c => Number(c))
-        let bNums = ip6.normalize(bPieces[0]).split(":").map( c => Number(c))
-        for(let i = 0; i < aNums.length; i++){
-            if(aNums[i] < bNums[i]){return -1}
-            else if(aNums[i] > bNums[i]){return 1}
-        }
-        return 0;
+    }catch(error){
+        console.log(error, a, b)
+        return 0
     }
 }
 const callbackTableInitialColumns = [

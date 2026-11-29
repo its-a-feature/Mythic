@@ -2165,6 +2165,7 @@ export function CallbacksTabsTaskingInputPreMemo(props){
     const onSubmitCommandLine = (evt, force_parsed_popup=false, commandLine=message, taskingLocation=unmodifiedHistoryValue) => {
         evt.preventDefault();
         evt.stopPropagation();
+        if (props.submitDisabled) return;
         //console.log("onSubmitCommandLine", evt, message);
         let splitMessage = commandLine.trim().split(" ");
         let cmd = loadedOptions.current.filter( l => l.cmd === splitMessage[0]);
@@ -2569,6 +2570,7 @@ export function CallbacksTabsTaskingInputPreMemo(props){
                                         disableFocusRipple={true}
                                         icon={<SendIcon fontSize="small"/>}
                                         onClick={onSubmitCommandLine}
+                                        disabled={props.submitDisabled}
                                         size="small"
                                         aria-label="Submit task">
                                     </MythicActionButton>
