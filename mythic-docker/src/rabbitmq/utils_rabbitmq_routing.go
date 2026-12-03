@@ -689,6 +689,12 @@ func (r *rabbitMQConnection) ReceiveFromRPCQueue(exchange string, queue string, 
 			time.Sleep(RPC_TIMEOUT)
 			continue
 		}
+		if err = ch.Qos(1, 0, false); err != nil {
+			logging.LogError(err, "Failed to set QoS on RPC channel", "retry_wait_time", RPC_TIMEOUT, "queue", queue)
+			ch.Close()
+			time.Sleep(RPC_TIMEOUT)
+			continue
+		}
 
 		forever := make(chan bool)
 		go func() {
@@ -730,6 +736,9 @@ func (r *rabbitMQConnection) ReceiveFromRPCQueue(exchange string, queue string, 
 					responseMsgJson, err := json.Marshal(responseMsg)
 					if err != nil {
 						logging.LogError(err, "Failed to generate JSON for rpc response", "queue", queue)
+						if !ch.IsClosed() {
+							_ = ch.Nack(d.DeliveryTag, false, false)
+						}
 						continue
 					}
 					err = ch.Publish(
@@ -744,6 +753,9 @@ func (r *rabbitMQConnection) ReceiveFromRPCQueue(exchange string, queue string, 
 						})
 					if err != nil {
 						logging.LogError(err, "Failed to send message", "queue", queue)
+						if !ch.IsClosed() {
+							_ = ch.Nack(d.DeliveryTag, false, false)
+						}
 						continue
 					}
 					err = ch.Ack(d.DeliveryTag, false)
