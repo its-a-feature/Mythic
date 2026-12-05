@@ -198,6 +198,11 @@ func TestCryptoProviderEstablishmentRetryAndCallbackRecovery(t *testing.T) {
 			if third.Err != nil || !bytes.Equal(second.Message, third.Message) || calls[provider.BeginSession] != 2 {
 				t.Fatalf("registration retry was not byte-identical: %v, calls=%v", third.Err, calls)
 			}
+			// The payload UUID is shared by every agent built from the payload, so a
+			// registration reply must not name it as the route a P2P parent uses.
+			if second.OuterUuid != "" || second.NewCallbackUUID != "" {
+				t.Fatalf("registration reply named route %q, callback %q", second.OuterUuid, second.NewCallbackUUID)
+			}
 			var stage string
 			if err := db.Get(&stage, `SELECT staging_uuid FROM staginginfo`); err != nil {
 				t.Fatal(err)
@@ -230,7 +235,62 @@ func TestCryptoProviderEstablishmentRetryAndCallbackRecovery(t *testing.T) {
 			if callbacks != 1 || stages != 0 {
 				t.Fatalf("recovery duplicated lifecycle effects: callbacks=%d stages=%d", callbacks, stages)
 			}
+			// Once the session has a callback, a repeated registration gets the same
+			// reply and still names no payload route.
+			resent := recursiveProcessAgentMessage(&AgentMessageRawInput{Base64Message: &incoming, C2Profile: "test-c2"})
+			if resent.Err != nil || !bytes.Equal(resent.Message, second.Message) || resent.OuterUuid != "" {
+				t.Fatalf("repeated registration: err=%v outer=%q", resent.Err, resent.OuterUuid)
+			}
 		})
+	}
+}
+
+// A P2P parent links several agents built from one payload: each registers on
+// the payload UUID, and the parent learns which callback each connection
+// belongs to only from that agent's check-in reply. No reply may name the
+// shared payload UUID, and each check-in must name its own callback.
+func TestCryptoProviderAgentsOfOnePayloadGetTheirOwnRoutes(t *testing.T) {
+	db, info := establishmentProviderTestDB(t, 36)
+	notifyCryptoProviderCallbackCreated = func(databaseStructs.Callback, databaseStructs.Payload, RabbitMQAuthContext) {}
+	callCryptoProvider = func(_ string, request provider.Request) (*provider.Response, error) {
+		response := &provider.Response{APIVersion: provider.APIVersion, RequestID: request.RequestID,
+			OperationScopeID: request.OperationScopeID, AuthContext: request.AuthContext, Success: true}
+		switch request.Method {
+		case provider.BeginSession:
+			response.SessionRef, response.Namespace = "session-"+request.NextUUID, "owner"
+			response.Message = []byte(`{"provider_handshake":"opaque"}`)
+		case provider.Open:
+			response.Message = []byte(fmt.Sprintf(`{"action":"checkin","uuid":%q,"host":"HOST","user":"alice"}`, info.PayloadUUID))
+		case provider.Seal:
+			response.Message = append([]byte("opaque-sealed:"), request.Message...)
+		default:
+			return nil, errors.New("unexpected fake provider operation")
+		}
+		return response, nil
+	}
+	callbacks := map[string]bool{}
+	for agent := 0; agent < 2; agent++ {
+		registration, _ := providerFrame(info.UUID, []byte(fmt.Sprintf("registration of agent %d", agent)), 36)
+		registered := recursiveProcessAgentMessage(&AgentMessageRawInput{Base64Message: &registration, C2Profile: "test-c2", IsDelegate: true})
+		if registered.Err != nil {
+			t.Fatal(registered.Err)
+		}
+		if registered.OuterUuid != "" || registered.NewCallbackUUID != "" {
+			t.Fatalf("agent %d: registration reply named route %q, callback %q", agent, registered.OuterUuid, registered.NewCallbackUUID)
+		}
+		var stage string
+		if err := db.Get(&stage, `SELECT staging_uuid FROM staginginfo`); err != nil {
+			t.Fatal(err)
+		}
+		checkin, _ := providerFrame(stage, []byte(fmt.Sprintf("check-in of agent %d", agent)), 36)
+		checkedIn := recursiveProcessAgentMessage(&AgentMessageRawInput{Base64Message: &checkin, C2Profile: "test-c2", IsDelegate: true})
+		if checkedIn.Err != nil || checkedIn.NewCallbackUUID == "" || checkedIn.NewCallbackUUID == info.UUID {
+			t.Fatalf("agent %d: check-in err=%v callback=%q", agent, checkedIn.Err, checkedIn.NewCallbackUUID)
+		}
+		callbacks[checkedIn.NewCallbackUUID] = true
+	}
+	if len(callbacks) != 2 {
+		t.Fatalf("two agents of one payload were named %v", callbacks)
 	}
 }
 

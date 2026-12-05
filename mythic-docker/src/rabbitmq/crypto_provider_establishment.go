@@ -413,6 +413,13 @@ func processCryptoProviderMessage(response recursiveProcessAgentMessageResponse,
 		if response.Err == nil {
 			response.Err = populateCryptoProviderResponseMetadata(&response, info.UUID, body)
 		}
+		if info.UUIDType == UUIDTYPEPAYLOAD {
+			// Every agent built from this payload registers on its UUID, so it
+			// names no connection. A P2P parent told to address a child by it
+			// would confuse the child with the payload's other agents; the
+			// parent learns the callback UUID from the check-in reply instead.
+			response.OuterUuid = ""
+		}
 		return response
 	}
 	response.Err = errors.New("unknown crypto provider route type")
