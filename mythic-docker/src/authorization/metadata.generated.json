@@ -337,6 +337,7 @@
       },
       "columns": {
         "build_parameter_id": "build_parameter_id",
+        "crypto_provider_binding_id": "crypto_provider_binding_id",
         "dec_key": "dec_key",
         "enc_key": "enc_key",
         "id": "id",
@@ -351,6 +352,7 @@
       },
       "json_fields": {
         "build_parameter_id": "BuildParameterID",
+        "crypto_provider_binding_id": "CryptoProviderBindingID",
         "dec_key": "DecKey",
         "enc_key": "EncKey",
         "id": "ID",
@@ -565,6 +567,7 @@
         "c2_profile_parameters_id": "c2_profile_parameters_id",
         "callback_id": "callback_id",
         "count": "count",
+        "crypto_provider_binding_id": "crypto_provider_binding_id",
         "dec_key": "dec_key",
         "enc_key": "enc_key",
         "id": "id",
@@ -582,6 +585,7 @@
         "c2_profile_parameters_id": "C2ProfileParametersID",
         "callback_id": "CallbackID",
         "count": "Count",
+        "crypto_provider_binding_id": "CryptoProviderBindingID",
         "dec_key": "DecKey",
         "enc_key": "EncKey",
         "id": "ID",
@@ -630,6 +634,7 @@
         "agent_callback_id": "agent_callback_id",
         "architecture": "architecture",
         "color": "color",
+        "crypto_provider_binding_id": "crypto_provider_binding_id",
         "crypto_type": "crypto_type",
         "cwd": "cwd",
         "dead": "dead",
@@ -674,6 +679,7 @@
         "agent_callback_id": "agent_callback_id",
         "architecture": "architecture",
         "color": "color",
+        "crypto_provider_binding_id": "-",
         "crypto_type": "crypto_type",
         "cwd": "cwd",
         "dead": "dead",
@@ -1394,6 +1400,7 @@
       "columns": {
         "container_running": "container_running",
         "created_at": "created_at",
+        "crypto_capabilities": "crypto_capabilities",
         "deleted": "deleted",
         "description": "description",
         "id": "id",
@@ -1406,6 +1413,7 @@
       "json_fields": {
         "container_running": "container_running",
         "created_at": "created_at",
+        "crypto_capabilities": "crypto_capabilities",
         "deleted": "deleted",
         "description": "description",
         "id": "id",
@@ -2889,6 +2897,7 @@
         "semver": "semver",
         "service": "service",
         "supported_c2": "supported_c2",
+        "supported_crypto_schemes": "supported_crypto_schemes",
         "supported_os": "supported_os",
         "supported_translation_container": "supported_translation_container",
         "supports_dynamic_loading": "supports_dynamic_loading",
@@ -2920,6 +2929,7 @@
         "semver": "SemVer",
         "service": "Service",
         "supported_c2": "SupportedC2",
+        "supported_crypto_schemes": "SupportedCryptoSchemes",
         "supported_os": "SupportedOs",
         "supported_translation_container": "SupportedTranslationContainer",
         "supports_dynamic_loading": "SupportsDynamicLoading",
@@ -3029,6 +3039,7 @@
         "payload": "payload"
       },
       "columns": {
+        "crypto_provider_binding_id": "crypto_provider_binding_id",
         "crypto_type": "crypto_type",
         "dec_key": "dec_key",
         "enc_key": "enc_key",
@@ -3039,6 +3050,7 @@
       },
       "computed": {},
       "json_fields": {
+        "crypto_provider_binding_id": "CryptoProviderBindingID",
         "crypto_type": "CryptoType",
         "dec_key": "DecKey",
         "enc_key": "EncKey",

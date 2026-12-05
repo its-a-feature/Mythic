@@ -17,6 +17,8 @@ type ConsumingContainer struct {
 	UpdatedAt        time.Time       `db:"updated_at" json:"updated_at"`
 	CreatedAt        time.Time       `db:"created_at" json:"created_at"`
 	SemVer           string          `json:"semver" toml:"semver" yaml:"semver"`
+
+	CryptoCapabilities MythicJSONText `db:"crypto_capabilities" json:"crypto_capabilities" toml:"crypto_capabilities" yaml:"crypto_capabilities"`
 }
 
 // AuthorizationPolicy keeps consuming_container permissions beside its database model.

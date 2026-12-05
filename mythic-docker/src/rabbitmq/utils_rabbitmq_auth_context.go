@@ -31,6 +31,7 @@ type RabbitMQAuthContext struct {
 	TargetContainerName string   `json:"target_container_name"`
 	ChatOperatorID      int      `json:"chat_operator_id"`
 	ChatChannelID       int      `json:"chat_channel_id"`
+	ContainerName       string   `json:"container_name,omitempty"`
 	scopes              map[string]bool
 }
 
@@ -264,6 +265,7 @@ func (authContext RabbitMQAuthContext) IsEmpty() bool {
 		authContext.APITokensID == 0 &&
 		authContext.EventStepInstanceID == 0 &&
 		authContext.FileUUID == "" &&
+		authContext.ContainerName == "" &&
 		len(authContext.SourceScopes) == 0
 }
 

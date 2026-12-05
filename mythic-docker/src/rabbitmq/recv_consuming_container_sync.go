@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/its-a-feature/Mythic/crypto/provider"
 	"github.com/its-a-feature/Mythic/database"
 	databaseStructs "github.com/its-a-feature/Mythic/database/structs"
 	"github.com/its-a-feature/Mythic/eventing"
@@ -37,6 +38,8 @@ type ConsumingContainerDefinition struct {
 	SemVer            string   `json:"semver"`
 	AgentIcon         *[]byte  `json:"agent_icon,omitempty"`
 	DarkModeAgentIcon *[]byte  `json:"dark_mode_agent_icon,omitempty"`
+
+	CryptoCapabilities *provider.Capabilities `json:"crypto_capabilities,omitempty"`
 }
 
 const (
@@ -45,6 +48,7 @@ const (
 	CONSUMING_SERVICES_TYPE_EVENTING                        = "eventing"
 	CONSUMING_SERVICES_TYPE_SCRIPTING                       = "scripting"
 	CONSUMING_SERVICES_TYPE_CHAT                            = "chat"
+	CONSUMING_SERVICES_TYPE_CRYPTO                          = "crypto"
 )
 
 func init() {
@@ -89,6 +93,10 @@ func processConsumingContainerSyncMessages(msg amqp.Delivery) interface{} {
 func consumingServicesSync(in ConsumingContainerSyncMessage) error {
 	//logging.LogDebug("Received connection to c2Sync", "syncMessage", in)
 	consumingContainer := databaseStructs.ConsumingContainer{}
+	cryptoCapabilities, err := cryptoCapabilitiesForSync(in.ConsumingContainer)
+	if err != nil {
+		return err
+	}
 	if in.ConsumingContainer.Name == "" {
 		logging.LogError(nil, "Can't have consuming container with empty name - bad sync")
 		return errors.New("can't have consuming container with empty name - bad sync")
@@ -108,9 +116,10 @@ func consumingServicesSync(in ConsumingContainerSyncMessage) error {
 		consumingContainer.Type = in.ConsumingContainer.Type
 		consumingContainer.SemVer = in.ConsumingContainer.SemVer
 		consumingContainer.Subscriptions = GetMythicJSONArrayFromStruct(in.ConsumingContainer.Subscriptions)
+		consumingContainer.CryptoCapabilities = cryptoCapabilities
 		if statement, err := database.DB.PrepareNamed(`INSERT INTO consuming_container 
-			("name",container_running,description,deleted,type,subscriptions, semver) 
-			VALUES (:name, :container_running, :description, :deleted, :type, :subscriptions, :semver) 
+			("name",container_running,description,deleted,type,subscriptions, semver, crypto_capabilities)
+			VALUES (:name, :container_running, :description, :deleted, :type, :subscriptions, :semver, :crypto_capabilities)
 			RETURNING id`,
 		); err != nil {
 			logging.LogError(err, "Failed to create new consuming_container statement")
@@ -132,15 +141,19 @@ func consumingServicesSync(in ConsumingContainerSyncMessage) error {
 		consumingContainer.Type = in.ConsumingContainer.Type
 		consumingContainer.SemVer = in.ConsumingContainer.SemVer
 		consumingContainer.Subscriptions = GetMythicJSONArrayFromStruct(in.ConsumingContainer.Subscriptions)
+		consumingContainer.CryptoCapabilities = cryptoCapabilities
 		_, err = database.DB.NamedExec(`UPDATE consuming_container SET 
 			container_running=:container_running, description=:description, deleted=:deleted,
-			type=:type, subscriptions=:subscriptions, semver=:semver
+			type=:type, subscriptions=:subscriptions, semver=:semver, crypto_capabilities=:crypto_capabilities
 			WHERE id=:id`, consumingContainer,
 		)
 		if err != nil {
 			logging.LogError(err, "Failed to update consuming container in database")
 			return err
 		}
+	}
+	if consumingContainer.Type == CONSUMING_SERVICES_TYPE_CRYPTO {
+		InvalidateAllCachedUUIDInfo()
 	}
 	go SendAllOperationsMessage(fmt.Sprintf("Successfully synced %s with container version %s",
 		consumingContainer.Name, in.ContainerVersion), 0, "debug", database.MESSAGE_LEVEL_DEBUG, false)

@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	mythicCrypto "github.com/its-a-feature/Mythic/crypto"
+	"github.com/its-a-feature/Mythic/crypto/provider"
 	"github.com/its-a-feature/Mythic/database"
 	databaseStructs "github.com/its-a-feature/Mythic/database/structs"
 	"github.com/its-a-feature/Mythic/logging"
@@ -48,6 +49,10 @@ type AgentMessageRawInput struct {
 }
 
 type cachedUUIDInfo struct {
+	CryptoProviderBindingID      string
+	CryptoProvider               *provider.Binding
+	CryptoProviderRequestID      string
+	PayloadUUID                  string
 	stateMutex                   sync.RWMutex
 	cryptoMutex                  sync.Mutex
 	UUID                         string
@@ -134,6 +139,9 @@ func (cache *cachedUUIDInfo) getAllKeys() []mythicCrypto.CryptoKeys {
 	}
 }
 func (cache *cachedUUIDInfo) IterateAndAct(agentMessage *[]byte, action string) (*[]byte, error) {
+	if cache.CryptoProvider != nil {
+		return cryptoProviderIterateAndAct(cache, agentMessage, action)
+	}
 	keyOptions := cache.getAllKeys()
 	var err error
 	err = nil
@@ -243,7 +251,7 @@ func cacheUUIDInfo(c2profile string, messageUUID string, newCache *cachedUUIDInf
 }
 
 func updateCachedCallbackCheckin(uuidInfo *cachedUUIDInfo, updateCheckinTime bool) {
-	if updateCheckinTime && uuidInfo.UUIDType == UUIDTYPECALLBACK {
+	if updateCheckinTime && uuidInfo.UUIDType == UUIDTYPECALLBACK && uuidInfo.CryptoProviderBindingID == "" {
 		UpdateCallbackEdgesAndCheckinTime(uuidInfo)
 	}
 }
@@ -304,6 +312,8 @@ type delegateMessageResponse struct {
 	C2ProfileName string `json:"c2_profile" mapstructure:"c2_profile" xml:"c2_profile"`
 	MythicUuid    string `json:"mythic_uuid,omitempty" mapstructure:"mythic_uuid,omitempty" xml:"mythic_uuid,omitempty"`
 	NewUuid       string `json:"new_uuid,omitempty" mapstructure:"new_uuid,omitempty" xml:"new_uuid,omitempty"`
+	// agentTaskIDs lists the tasks Message carries; never sent to the agent.
+	agentTaskIDs []string
 }
 
 // flow:
@@ -329,6 +339,9 @@ type recursiveProcessAgentMessageResponse struct {
 	Err                 error
 	TrackingID          string
 	AgentUUIDSize       int
+	// carriedTaskIDs lists the tasks Message carries, its delegates' included;
+	// see carriedTaskIDsInResponse.
+	carriedTaskIDs []string
 }
 
 func unmarshalMessageForAgentFormat(uuidInfo *cachedUUIDInfo, messageBytes *[]byte, output *map[string]interface{}) error {
@@ -517,6 +530,7 @@ func processAgentMessageContent(agentMessageInput *AgentMessageRawInput, uuidInf
 						Message:       string(delegateResponse.Message),
 						C2ProfileName: delegate.C2ProfileName,
 						SuppliedUuid:  delegate.SuppliedUuid,
+						agentTaskIDs:  delegateResponse.carriedTaskIDs,
 					}
 					if delegateResponse.NewCallbackUUID != "" && delegateResponse.NewCallbackUUID != delegate.SuppliedUuid {
 						newResponse.MythicUuid = delegateResponse.NewCallbackUUID
@@ -711,6 +725,9 @@ func recursiveProcessAgentMessage(agentMessageInput *AgentMessageRawInput) recur
 	// 4. look up c2 profile and information about UUID
 	uuidInfo, err := LookupEncryptionData(agentMessageInput.C2Profile, messageUUID.String(), agentMessageInput.UpdateCheckinTime)
 	if err != nil {
+		if processCryptoProviderLookupFallback(&instanceResponse, agentMessageInput, messageUUID.String(), base64DecodedMessage[agentUUIDLength:]) {
+			return instanceResponse
+		}
 		errorMessage := err.Error() + "\n"
 		errorMessage += fmt.Sprintf("Connection from %s via %s\n", agentMessageInput.RemoteIP, agentMessageInput.C2Profile)
 		go SendAllOperationsMessage(errorMessage, uuidInfo.OperationID, messageUUID.String(), database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
@@ -735,6 +752,9 @@ func recursiveProcessAgentMessage(agentMessageInput *AgentMessageRawInput) recur
 	}
 	messageProcessingAuthContext := getMessageProcessingAuthContext(uuidInfo, agentMessageInput.AuthContext)
 	decryptBytes := base64DecodedMessage[agentUUIDLength:totalBase64Bytes]
+	if uuidInfo.CryptoProvider != nil {
+		return processCryptoProviderMessage(instanceResponse, agentMessageInput, uuidInfo, decryptBytes, messageProcessingAuthContext)
+	}
 	decryptedMessage, err := DecryptMessageWithAuthContext(uuidInfo, &decryptBytes, messageProcessingAuthContext)
 	if err != nil {
 		logging.LogError(err, "Failed to decrypt message and process as JSON")
@@ -751,6 +771,7 @@ func recursiveProcessAgentMessage(agentMessageInput *AgentMessageRawInput) recur
 	if instanceResponse.Err != nil {
 		return instanceResponse
 	}
+	instanceResponse.carriedTaskIDs = carriedTaskIDsInResponse(response)
 	if instanceResponse.Message == nil {
 		instanceResponse.Message, err = EncryptMessageWithAuthContext(uuidInfo, instanceResponse.OuterUuid, response, true, messageProcessingAuthContext)
 		if err != nil {
@@ -808,8 +829,8 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 	payload := databaseStructs.Payload{}
 	stager := databaseStructs.Staginginfo{}
 	if err := database.DB.Get(&callback, `SELECT
-		callback.id, callback.enc_key, callback.dec_key, callback.crypto_type, callback.operation_id, callback.last_checkin, callback.display_id, callback.trigger_on_checkin_after_time, callback.active,
-		payload.id "payload.id", 
+		callback.id, callback.enc_key, callback.dec_key, callback.crypto_type, callback.operation_id, callback.last_checkin, callback.display_id, callback.trigger_on_checkin_after_time, callback.active,callback.crypto_provider_binding_id,
+		payload.id "payload.id", payload.uuid "payload.uuid",
 		payloadtype.id "payload.payloadtype.id", 
 		payloadtype.name "payload.payloadtype.name", 
 		payloadtype.mythic_encrypts "payload.payloadtype.mythic_encrypts",
@@ -836,6 +857,8 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 		newCache.CallbackEncKey = callback.EncKey
 		newCache.CallbackDecKey = callback.DecKey
 		newCache.CryptoType = callback.CryptoType
+		newCache.CryptoProviderBindingID = callback.CryptoProviderBindingID.String
+		newCache.PayloadUUID = callback.Payload.UuID
 		newCache.CallbackID = callback.ID
 		newCache.CallbackDisplayID = callback.DisplayID
 		newCache.LastCheckinTime = callback.LastCheckin
@@ -855,10 +878,14 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 		JOIN payloadtype on payload.payload_type_id = payloadtype.id
 		WHERE payload.uuid=$1`, messageUUID); err == nil {
 		// we're looking at a payload message
+		if err = validatePayloadCryptoProviderRoute(payload.ID, c2profile); err != nil {
+			return &newCache, err
+		}
 		newCache.UUID = messageUUID
 		newCache.UUIDType = UUIDTYPEPAYLOAD
 		newCache.CallbackAllowedFromPayload = payload.CallbackAllowed
 		newCache.PayloadID = payload.ID
+		newCache.PayloadUUID = payload.UuID
 		newCache.PayloadTypeID = payload.Payloadtype.ID
 		newCache.PayloadTypeName = payload.Payloadtype.Name
 		newCache.PayloadTypeMessageFormat = payload.Payloadtype.MessageFormat
@@ -876,6 +903,7 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 		foundCryptoParam := false
 		cryptoParam := []databaseStructs.C2profileparametersinstance{}
 		if err = database.DB.Select(&cryptoParam, `SELECT
+			c2profileparametersinstance.crypto_provider_binding_id,
 			c2profileparametersinstance.enc_key, 
 			c2profileparametersinstance.dec_key, 
 			c2profileparametersinstance.value,
@@ -919,9 +947,12 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 			newCache.PayloadEncKey = payloadCryptoParam.EncKey
 			newCache.CryptoType = payloadCryptoParam.Value
 		}
+		if err = selectPayloadCryptoProviderBinding(&newCache, cryptoParam); err != nil {
+			return &newCache, err
+		}
 	} else if err = database.DB.Get(&stager, `SELECT
-		staginginfo.id, staginginfo.enc_key, staginginfo.dec_key, staginginfo.crypto_type,
-		payload.id "payload.id",
+		staginginfo.id, staginginfo.enc_key, staginginfo.dec_key, staginginfo.crypto_type,staginginfo.crypto_provider_binding_id,
+		payload.id "payload.id",payload.uuid "payload.uuid",
 		payload.operation_id "payload.operation_id",
 		payload.callback_allowed "payload.callback_allowed",
 		payloadtype.id "payload.payloadtype.id", 
@@ -941,6 +972,8 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 		newCache.StagingEncKey = stager.EncKey
 		newCache.StagingDecKey = stager.DecKey
 		newCache.CryptoType = stager.CryptoType
+		newCache.CryptoProviderBindingID = stager.CryptoProviderBindingID.String
+		newCache.PayloadUUID = stager.Payload.UuID
 		newCache.PayloadID = stager.Payload.ID
 		newCache.PayloadTypeID = stager.Payload.Payloadtype.ID
 		newCache.PayloadTypeName = stager.Payload.Payloadtype.Name
@@ -961,6 +994,14 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 		errorMessage := fmt.Sprintf("Failed to correlate UUID, %s, to something Mythic knows.\n", messageUUID)
 		errorMessage += fmt.Sprintf("%s is likely a Callback or Payload from a Mythic instance that was deleted or had the database reset.\n", messageUUID)
 		return &newCache, errors.New(errorMessage)
+	}
+	if newCache.CryptoProviderBindingID != "" {
+		var bindingErr error
+		newCache.CryptoProvider, bindingErr = loadCryptoProviderBinding(newCache.CryptoProviderBindingID, newCache.OperationID)
+		if bindingErr != nil {
+			return &newCache, bindingErr
+		}
+		newCache.MythicEncrypts = true
 	}
 	if newCache.TranslationContainerID > 0 {
 		if err := database.DB.Get(&newCache.TranslationContainerName, `SELECT

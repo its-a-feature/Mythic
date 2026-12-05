@@ -34,6 +34,7 @@ type Payloadtype struct {
 	SupportsMultipleC2InstancesInBuild bool                 `db:"supports_multiple_c2_instances_in_build"`
 	C2ParameterDeviations              MythicJSONText       `db:"c2_parameter_deviations"`
 	SupportedC2                        MythicJSONArray      `db:"supported_c2"`
+	SupportedCryptoSchemes             MythicJSONArray      `db:"supported_crypto_schemes"`
 	CommandHelpFunction                string               `db:"command_help_function"`
 	WrapperPayloadRequirements         MythicJSONArray      `db:"wrapper_payload_requirements"`
 	SupportedTranslationContainer      string               `db:"supported_translation_container"`

@@ -20,7 +20,7 @@ func RegisterNewPayload(payloadDefinition PayloadConfiguration, operatorOperatio
 	var err error
 	err = database.DB.Get(&payloadtype, `SELECT 
 		payloadtype.id, payloadtype."name", "wrapper", supported_os, supports_dynamic_loading, translation_container_id, mythic_encrypts, semver,
-		wrapper_payload_requirements
+		wrapper_payload_requirements, supported_crypto_schemes
 		FROM payloadtype 
 		WHERE payloadtype."name"=$1`, payloadDefinition.PayloadType)
 	if err != nil {
@@ -179,6 +179,10 @@ func RegisterNewPayload(payloadDefinition PayloadConfiguration, operatorOperatio
 				database.UpdatePayloadWithError(databasePayload, err)
 				return
 			}
+			if err := finalizeCryptoProviderSelections(databasePayload, buildParameters, c2Profiles, authContext); err != nil {
+				database.UpdatePayloadWithError(databasePayload, err)
+				return
+			}
 			buildCommands, err := associateCommandsWithPayload(databasePayload, payloadDefinition.Commands, payloadDefinition.CommandGroups, buildParameters)
 			if err != nil {
 				logging.LogError(err, "Failed to associate commands with Payload", "commands", payloadDefinition.Commands)
@@ -208,6 +212,10 @@ func RegisterNewPayload(payloadDefinition PayloadConfiguration, operatorOperatio
 				OperationID:         operatorOperation.CurrentOperation.ID,
 				OperatorID:          operatorOperation.CurrentOperator.ID,
 			}
+			return
+		}
+		if err := finalizeCryptoProviderSelections(databasePayload, buildParameters, nil, authContext); err != nil {
+			database.UpdatePayloadWithError(databasePayload, err)
 			return
 		}
 		// now that we have the databasePayload.WrappedPayloadID value
