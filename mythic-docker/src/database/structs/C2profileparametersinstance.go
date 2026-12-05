@@ -20,6 +20,8 @@ type C2profileparametersinstance struct {
 	InstanceName          sql.NullString      `db:"instance_name"`
 	OperationID           sql.NullInt64       `db:"operation_id"`
 	CallbackID            sql.NullInt64       `db:"callback_id"`
+
+	CryptoProviderBindingID sql.NullString `db:"crypto_provider_binding_id"`
 }
 
 // AuthorizationPolicy keeps c2profileparametersinstance permissions beside its database model.

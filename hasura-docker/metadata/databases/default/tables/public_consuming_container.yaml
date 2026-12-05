@@ -42,6 +42,7 @@ select_permissions:
             - deleted
             - id
             - subscriptions
+            - crypto_capabilities
             - description
             - name
             - semver
@@ -57,6 +58,7 @@ select_permissions:
             - deleted
             - id
             - subscriptions
+            - crypto_capabilities
             - description
             - name
             - semver
@@ -72,6 +74,7 @@ select_permissions:
             - deleted
             - id
             - subscriptions
+            - crypto_capabilities
             - description
             - name
             - semver
@@ -87,6 +90,7 @@ select_permissions:
             - deleted
             - id
             - subscriptions
+            - crypto_capabilities
             - description
             - name
             - semver

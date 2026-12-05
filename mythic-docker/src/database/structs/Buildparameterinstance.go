@@ -15,6 +15,8 @@ type Buildparameterinstance struct {
 	DecKey           *[]byte        `db:"dec_key"`
 	InstanceName     sql.NullString `db:"instance_name"`
 	OperationID      sql.NullInt64  `db:"operation_id"`
+
+	CryptoProviderBindingID sql.NullString `db:"crypto_provider_binding_id"`
 }
 
 // AuthorizationPolicy keeps buildparameterinstance permissions beside its database model.

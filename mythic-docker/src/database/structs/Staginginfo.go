@@ -1,6 +1,10 @@
 package databaseStructs
 
-import authz "github.com/its-a-feature/Mythic/authorization"
+import (
+	"database/sql"
+
+	authz "github.com/its-a-feature/Mythic/authorization"
+)
 
 type Staginginfo struct {
 	ID          int     `db:"id"`
@@ -11,6 +15,8 @@ type Staginginfo struct {
 	StagingUuID string  `db:"staging_uuid"`
 	PayloadID   int     `db:"payload_id"`
 	Payload     Payload `db:"payload"`
+
+	CryptoProviderBindingID sql.NullString `db:"crypto_provider_binding_id"`
 }
 
 // AuthorizationPolicy keeps staginginfo permissions beside its database model.

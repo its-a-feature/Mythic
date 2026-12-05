@@ -110,6 +110,10 @@ func TestAuthorizationIntegration(t *testing.T) {
 	if _, err = db.Exec(`INSERT INTO apitokens(operator_id,operation_id,token_type,token_value,active,name) VALUES($1,$2,'api','invalid-scopes-fixture',true,'invalid scopes')`, ownerID, operationID); err == nil {
 		t.Fatal("database accepted an active token without concrete scopes")
 	}
+	// Hasura's metadata describes the current schema, so apply the later migrations too.
+	if _, err = migrate.Exec(db.DB, "postgres", migrations, migrate.Up); err != nil {
+		t.Fatal("later migrations:", err)
+	}
 	previousDB, previousConfig, previousMetadata := database.DB, utils.MythicConfig, authorization.Current
 	database.DB = db
 	utils.MythicConfig.JWTSecret = []byte("authorization-fixture-signing-key")
