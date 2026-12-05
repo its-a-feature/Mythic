@@ -386,6 +386,14 @@ export function FileMetaInspector({file, kind, me, onEditComment}) {
                 <div className="mythic-file-inspector-title text-sm font-850 items-center flex flex-wrap gap-3 min-w-0">
                     <InsertDriveFileOutlinedIcon fontSize="small" />
                     <span>{getFileName(inspectedFile)}</span>
+                    <MythicActionButton
+                        appearance="raised"
+                        icon={<PublicIcon />}
+                        iconOnly
+                        onClick={() => setOpenHostDialog(true)}
+                        tone="info"
+                        tooltip="Host file through C2"
+                    />
                     <MythicChip
                         size="small"
                         variant="outlined"

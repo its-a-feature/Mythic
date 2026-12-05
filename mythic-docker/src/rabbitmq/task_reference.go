@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -475,9 +476,7 @@ func resolveTaskReferenceBatch(context taskReferenceResolveContext, references [
 		if err != nil {
 			return nil, err
 		}
-		for reference, resolvedValue := range providerResolved {
-			resolved[reference] = resolvedValue
-		}
+		maps.Copy(resolved, providerResolved)
 	}
 	for _, reference := range references {
 		if _, ok := resolved[reference]; !ok {

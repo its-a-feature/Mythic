@@ -4,10 +4,9 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogTitle from '@mui/material/DialogTitle';
 import Grid from '@mui/material/Grid';
 import {useQuery, gql } from '@apollo/client';
-import {TaskFromUIButton} from './TaskFromUIButton';
 import {CallbacksTabsTaskingInput} from "./CallbacksTabsTaskingInput";
-import { validate as uuidValidate } from 'uuid';
 import {snackActions} from "../../utilities/Snackbar";
+import {useCallbackTaskSubmission} from "./useCallbackTaskSubmission";
 import {CallbackPicker, useCallbackPickerSelection} from "./CallbackPicker";
 
 
@@ -37,10 +36,6 @@ query callbacksAndFeatures($payloadtype_id: Int!) {
 
 export function CallbacksTabsTaskMultipleDialog({onClose, callback}) {
     const mountedRef = React.useRef(true);
-    const [selectedToken, setSelectedToken] = React.useState({});
-    const [openTaskingButton, setOpenTaskingButton] = React.useState(false);
-    const taskingData = React.useRef({});
-    const finalTaskedParameters = React.useRef(null);
     const {data, loading, error, refetch} = useQuery(callbacksAndFeaturesQuery, {variables: {payloadtype_id: callback.payload.payloadtype.id},
       fetchPolicy: "no-cache",
       notifyOnNetworkStatusChange: true,
@@ -48,171 +43,18 @@ export function CallbacksTabsTaskMultipleDialog({onClose, callback}) {
     });
     const {selectedRows, selection} = useCallbackPickerSelection(data?.callback);
     const canSubmit = selectedRows.length > 0 && !loading && !error;
-    const submitTasking = () => {
-      //console.log("selectedFeature", selectedFeature)
-      if(!canSubmit){
-        //onClose();
-          snackActions.warning("No callbacks selected");
-        return;
-      }
-        const callbacks = selectedRows.map( c => c.display_id)
-        if(callbacks.length > 0){
-            if(finalTaskedParameters.current){
-                taskingData.current = {...taskingData.current, callback_display_ids: callbacks, openDialog: false, parameters: finalTaskedParameters.current};
-            }else{
-                taskingData.current = {...taskingData.current, callback_display_ids: callbacks, openDialog: true};
-            }
-            setOpenTaskingButton(true);
-        }else{
-            //setOpenProgressIndicator(false);
-            //onClose();
-            return;
-        }
-    }
-    const onTasked = ({tasked, variables}) => {
-        //onClose();
-        setOpenTaskingButton(false);
-    }
-    const onSubmitCommandLine = (message, cmd, parsed, force_parsed_popup, cmdGroupNames, previousTaskingLocation, taskReferenceOptions={}) => {
-        //console.log(message, cmd, parsed);
-        if(!canSubmit){
-            //onClose();
-            snackActions.warning("No callbacks selected");
-            return;
-        }
-        let params = message.split(" ");
-        delete params[0];
-        params = params.join(" ").trim();
-        let newTaskingLocation = "parsed_cli";
-        if(previousTaskingLocation.includes("modal")){
-            newTaskingLocation = "modal_modified"
-        }else if(previousTaskingLocation.includes("browserscript")){
-            newTaskingLocation = "browserscript_modified";
-        }
-        if(cmd.commandparameters.length === 0){
-            // if there are no parameters, just send whatever the user types along
-            finalTaskedParameters.current = params;
-            taskingData.current = {
-                cmd: cmd.cmd,
-                callback_id: callback.id,
-                openDialog: false,
-                parameters: params,
-                tasking_location: newTaskingLocation,
-                dontShowSuccessDialog: false,
-                payload_type: cmd.payloadtype?.name,
-                selected_task_references: taskReferenceOptions.selected_task_references,
-            };
-            submitTasking();
-            return;
-        }else{
-            // check if there's a "file" component that needs to be displayed
-            const fileParamExists = cmd.commandparameters.find(param => {
-                if(param.parameter_type === "File" && cmdGroupNames.includes(param.parameter_group_name)){
-                    if(!(param.cli_name in parsed || param.name in parsed || param.display_name in parsed)){
-                        return true;
-                    }
-                    if(param.cli_name in parsed && uuidValidate(parsed[param.cli_name])){
-                        return false; // no need for a popup, already have a valid file specified
-                    } else if(param.name in parsed && uuidValidate(parsed[param.name])){
-                        return false;
-                    } else if(param.display_name in parsed && uuidValidate(parsed[param.display_name])){
-                        return false;
-                    }
-                }
-
-            });//console.log("missing File for group? ", fileParamExists, cmdGroupNames);
-            let missingRequiredPrams = false;
-            if(cmdGroupNames.length === 1){
-                const missingParams = cmd.commandparameters.filter(param => param.required && param.parameter_group_name === cmdGroupNames[0] && !(param.cli_name in parsed || param.name in parsed || param.display_name in parsed));
-                if(missingParams.length > 0){
-                    missingRequiredPrams = true;
-                    console.log("missing required params", missingParams,parsed);
-                }
-            }else if(cmdGroupNames > 1 && !force_parsed_popup){
-                // need to force a popup because the tasking is ambiguous
-                console.log("command is ambiguous");
-                force_parsed_popup = true;
-            }
-            if(fileParamExists || force_parsed_popup || missingRequiredPrams){
-                //need to do a popup
-                if(cmdGroupNames.length > 0){
-                    finalTaskedParameters.current = undefined;
-                    taskingData.current = {
-                        cmd: cmd.cmd,
-                        callback_id: callback.id,
-                        openDialog: true,
-                        parsedParameters: parsed,
-                        groupName: cmdGroupNames[0],
-                        parameters: params,
-                        tasking_location: newTaskingLocation,
-                        dontShowSuccessDialog: false,
-                        payload_type: cmd.payloadtype?.name,
-                        selected_task_references: taskReferenceOptions.selected_task_references,
-                    };
-                }else{
-                    finalTaskedParameters.current = undefined;
-                    taskingData.current = {
-                        cmd: cmd.cmd,
-                        callback_id: callback.id,
-                        openDialog: true,
-                        parsedParameters: parsed,
-                        parameters: params,
-                        tasking_location: newTaskingLocation,
-                        dontShowSuccessDialog: false,
-                        payload_type: cmd.payloadtype?.name,
-                        selected_task_references: taskReferenceOptions.selected_task_references,
-                    };
-                }
-                submitTasking();
-                return;
-            }else{
-                delete parsed["_"];
-                finalTaskedParameters.current = parsed;
-                taskingData.current = {
-                    cmd: cmd.cmd,
-                    callback_id: callback.id,
-                    openDialog: false,
-                    parameters: parsed,
-                    original_params: params,
-                    parsedParameters: parsed,
-                    tasking_location: newTaskingLocation,
-                    dontShowSuccessDialog: false,
-                    parameter_group_name: cmdGroupNames[0],
-                    payload_type: cmd.payloadtype?.name,
-                    selected_task_references: taskReferenceOptions.selected_task_references,
-                };
-                submitTasking();
-            }
-        }
-    }
-    const onSubmitAliasCommandLine = (message) => {
-        if(!canSubmit){
-            snackActions.warning("No callbacks selected");
-            return;
-        }
-        const trimmed = message.trim();
-        const command = trimmed.split(/\s+/)[0];
-        const params = trimmed.length > command.length ? trimmed.slice(command.length).trim() : "";
-        finalTaskedParameters.current = params;
-        taskingData.current = {
-            cmd: command,
-            callback_id: callback.id,
-            openDialog: false,
-            parameters: params,
-            tasking_location: "alias",
-            dontShowSuccessDialog: false,
-        };
-        submitTasking();
-    };
-    const changeSelectedToken = (token) => {
-        if(token === "Default Token"){
-            setSelectedToken("Default Token");
-            return;
-        }
-        if(token.token_id !== selectedToken.token_id){
-            setSelectedToken(token);
-        }
-    }
+    const operationID = callback.operation_id || data?.callback?.[0]?.operation_id;
+    const {taskingInputProps, taskingDialogs} = useCallbackTaskSubmission({
+        callbackID: callback.id,
+        displayID: callback.display_id,
+        payloadtype: callback.payload.payloadtype.name,
+        payloadtype_id: callback.payload.payloadtype.id,
+        operation_id: operationID,
+        callbackDisplayIDs: canSubmit ? selectedRows.map(row => row.display_id) : [],
+        onTaskCreated: (_id, {command, callback_display_ids}) => {
+            snackActions.success(`Issued "${command}" to ${callback_display_ids.length} callbacks. This might take a while to process.`);
+        },
+    });
   return (
       <React.Fragment>
           <DialogTitle id="form-dialog-title">Task Multiple {callback.payload.payloadtype.name} Callbacks at Once</DialogTitle>
@@ -226,26 +68,14 @@ export function CallbacksTabsTaskMultipleDialog({onClose, callback}) {
               label={`Task multiple ${callback.payload.payloadtype.name} callbacks`}
           />
           <Grid size={12} className="px-6">
-              <CallbacksTabsTaskingInput filterTasks={false} submitDisabled={!canSubmit} onSubmitFilter={()=>{}} onSubmitCommandLine={onSubmitCommandLine} onSubmitAliasCommandLine={onSubmitAliasCommandLine}
-                                         changeSelectedToken={changeSelectedToken}
+              <CallbacksTabsTaskingInput filterTasks={false} submitDisabled={!canSubmit} onSubmitFilter={()=>{}} {...taskingInputProps}
                                          payloadtype_name={callback.payload.payloadtype.name}
                                          hide_context={true}
                                          filterOptions={{}} callback_id={callback.id} callback_display_id={callback.display_id}
-                                         operation_id={callback.operation_id || data?.callback?.[0]?.operation_id}
+                                         operation_id={operationID}
                                          callback_os={callback.payload.os} parentMountedRef={mountedRef} />
           </Grid>
-          {openTaskingButton && 
-              <TaskFromUIButton cmd={taskingData.current?.cmd} 
-                  callback_id={taskingData?.current?.callback_id || 0}
-                  callback_display_ids={taskingData?.current?.callback_display_ids || undefined}
-                  parameters={taskingData.current?.parameters || ""}
-                  openDialog={taskingData.current?.openDialog || false}
-                  tasking_location={taskingData.current?.tasking_location || "command_line"}
-                  selected_task_references={taskingData.current?.selected_task_references || []}
-                  dontShowSuccessDialog={taskingData.current?.dontShowSuccessDialog || false}
-                  selectCallback={taskingData.current?.selectCallback || false}
-                  onTasked={onTasked}/>
-          }
+          {taskingDialogs}
           <DialogActions>
             <MythicActionButton colorMode="always" onClick={onClose} tone="primary" variant="contained">
               Cancel

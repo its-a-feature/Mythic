@@ -1,6 +1,6 @@
 import {MythicActionButton} from "../../MythicComponents/MythicActionButton";
 import React, {useEffect} from 'react';
-import {buildLinkInfoValue} from './linkInfoUtils';
+import {buildAgentConnectValue, buildLinkInfoValue} from './linkInfoUtils';
 import FormControl from '@mui/material/FormControl';
 import Select from '@mui/material/Select';
 import Switch from '@mui/material/Switch';
@@ -580,18 +580,9 @@ export function TaskParametersDialogRow(props){
         value, agentConnectHost, agentConnectPayload, agentConnectPayloadOptions, agentConnectHostOptions,
     agentConnectC2ProfileOptions]);
     const onChangeAgentConnect = (host_index, payload_index, c2_index) => {
-        const c2profileparameters = props.choices[host_index]["payloads"][payload_index]["c2info"][c2_index].parameters.reduce( (prev, opt) => {
-            return {...prev, [opt.name]: opt.value}
-        }, {});
-        let agentConnectValue = {host: props.choices[host_index]["host"], agent_uuid: props.choices[host_index]["payloads"][payload_index].uuid,
-        c2_profile: {name: props.choices[host_index]["payloads"][payload_index]["c2info"][c2_index].name, parameters: c2profileparameters}};
-        if(props.choices[host_index]["payloads"][payload_index].type === "callback"){
-            agentConnectValue["callback_uuid"] = props.choices[host_index]["payloads"][payload_index]["agent_callback_id"];
-            agentConnectValue["callback_display_id"] = props.choices[host_index]["payloads"][payload_index]["display_id"];
-        }else{
-            agentConnectValue["callback_uuid"] = "";
-        }
-        props.onChange(props.name, agentConnectValue, false);
+        const {host, payloads} = props.choices[host_index];
+        const payload = payloads[payload_index];
+        props.onChange(props.name, buildAgentConnectValue(host, payload, payload.c2info[c2_index]), false);
     }
     const onChangeLinkInfo = (index) => {
         props.onChange(props.name, buildLinkInfoValue(props.choices[index], props.callback_id), false);

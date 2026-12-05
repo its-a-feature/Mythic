@@ -9,6 +9,7 @@ import RouteIcon from '@mui/icons-material/AltRoute';
 import {b64DecodeUnicode} from './ResponseDisplay';
 import {MythicStyledTooltip} from '../../MythicComponents/MythicStyledTooltip';
 import {snackActions} from '../../utilities/Snackbar';
+import {getLinkPeer, getPreferredLinkEdges} from './linkInfoUtils';
 import {MythicChip} from '../../MythicComponents/MythicChip';
 
 export const linkReferenceKeyword = "link";
@@ -18,7 +19,38 @@ export const linkReferenceKinds = {
     edge: "edge",
 };
 
-const linkReferenceRegex = /@link:([^\s"']+)/g;
+const linkReferencePrefix = "@link:";
+const linkReferenceRegex = /@link:/gi;
+
+export function scanLinkReference(text, index) {
+    const bodyStart = index + linkReferencePrefix.length;
+    if(text.slice(index, bodyStart).toLowerCase() !== linkReferencePrefix){
+        return undefined;
+    }
+    const argumentRanges = [];
+    let start = bodyStart;
+    let end = start;
+    let quoted = false;
+    for(; end < text.length; end++){
+        const char = text[end];
+        if(quoted){
+            if(char === "\\" && end + 1 < text.length){
+                end++;
+            }else if(char === '"'){
+                quoted = false;
+            }
+        }else if(char === '"' && text.slice(start, end).toLowerCase() === "filename="){
+            quoted = true;
+        }else if(/[\s"']/.test(char)){
+            break;
+        }else if(char === ","){
+            argumentRanges.push({start, end});
+            start = end + 1;
+        }
+    }
+    argumentRanges.push({start, end});
+    return {index, bodyStart, end, argumentRanges};
+}
 
 const safeDecode = (value) => {
     try{
@@ -36,12 +68,8 @@ const compactUUID = (value) => {
     return `${text.slice(0, 8)}...${text.slice(-4)}`;
 }
 
-const parseLinkReferenceArguments = (body) => {
-    const args = {};
-    const parts = String(body || "").split(",");
-    if(parts.length === 0){
-        return undefined;
-    }
+const parseLinkReferenceArguments = (parts) => {
+    const args = Object.create(null);
     for(const part of parts){
         const [rawKey, ...valueParts] = part.split("=");
         if(valueParts.length === 0){
@@ -61,40 +89,46 @@ const canonicalLinkSelector = (args) => {
     return Object.keys(args).sort().map((key) => `${key}=${args[key]}`).join(",");
 }
 
-const getLinkReferenceKind = (args) => {
-    if(args.callback !== undefined){
-        return Object.keys(args).length === 2 && args.c2 ? linkReferenceKinds.callback : undefined;
-    }
-    if(args.payload !== undefined){
-        return Object.keys(args).length === 3 && args.host && args.c2 ? linkReferenceKinds.payload : undefined;
-    }
-    if(args.edge !== undefined){
-        return Object.keys(args).length === 1 ? linkReferenceKinds.edge : undefined;
-    }
-    return undefined;
-}
-
-const parseLinkReferenceFromMatch = (match) => {
-    const args = parseLinkReferenceArguments(match[1]);
-    const linkType = args ? getLinkReferenceKind(args) : undefined;
-    if(!linkType){
+const parseScannedLinkReference = (text, {index, end, argumentRanges}) => {
+    const parts = argumentRanges.map(range => text.slice(range.start, range.end));
+    const args = parseLinkReferenceArguments(parts);
+    if(!args){
         return undefined;
     }
+    const keys = Object.keys(args);
+    const displayID = Number(args.callback);
+    const isCallback = /^\+?\d+$/.test(args.callback || "") && Number.isSafeInteger(displayID) &&
+        displayID > 0 && keys.every(key => key === "callback" || key === "c2");
+    const filename = args.filename && decodeLinkFilename(args.filename);
+    const isPayload = filename && args.host && keys.every(key => ["filename", "host", "c2"].includes(key));
+    if(!isCallback && !isPayload){
+        return undefined;
+    }
+    const quotedFilename = argumentRanges.find((_, i) => /^filename="/i.test(parts[i]));
     return {
-        raw: match[0],
+        raw: text.slice(index, end),
         keyword: linkReferenceKeyword,
         selector: canonicalLinkSelector(args),
         field: "",
-        index: match.index,
+        index,
+        quotedFilename,
         args,
-        linkType,
+        filename,
+        linkType: isCallback ? linkReferenceKinds.callback : linkReferenceKinds.payload,
     };
 }
 
 export const parseLinkReferences = (value) => {
+    const text = String(value || "");
     const references = [];
-    for(const match of String(value || "").matchAll(linkReferenceRegex)){
-        const reference = parseLinkReferenceFromMatch(match);
+    let nextIndex = 0;
+    for(const match of text.matchAll(linkReferenceRegex)){
+        if(match.index < nextIndex){
+            continue;
+        }
+        const scanned = scanLinkReference(text, match.index);
+        nextIndex = scanned.end;
+        const reference = parseScannedLinkReference(text, scanned);
         if(reference){
             references.push(reference);
         }
@@ -104,152 +138,45 @@ export const parseLinkReferences = (value) => {
 
 export const isLinkReference = (reference) => reference?.keyword?.toLowerCase() === linkReferenceKeyword;
 
-export const formatLinkCallbackReference = (callbackDisplayID, c2ProfileName) => {
-    return `@link:callback=${callbackDisplayID},c2=${c2ProfileName}`;
-}
+const formatLinkFilename = (filename) => /[\s,"'\\@]/.test(filename) ? JSON.stringify(filename) : filename;
 
-export const formatLinkPayloadReference = (payloadUUID, host, c2ProfileName) => {
-    return `@link:payload=${payloadUUID},host=${String(host || "").trim().toUpperCase()},c2=${c2ProfileName}`;
-}
-
-export const formatLinkEdgeReference = (edgeID) => {
-    return `@link:edge=${edgeID}`;
-}
-
-export const linkReferenceDisplayQuery = gql`
-query LinkReferenceDisplay($payload_uuids: [String!]!, $edge_ids: [Int!]!) {
-    payload(where: {uuid: {_in: $payload_uuids}, deleted: {_eq: false}}) {
-        id
-        uuid
-        description
-        payloadtype {
-            name
-        }
-        filemetum {
-            filename_text
-        }
-    }
-    callbackgraphedge(where: {id: {_in: $edge_ids}}) {
-        id
-        end_timestamp
-        c2profile {
-            id
-            name
-            is_p2p
-        }
-        destination {
-            id
-            display_id
-            host
-            user
-            pid
-            payload {
-                uuid
-                payloadtype {
-                    name
-                }
-                filemetum {
-                    filename_text
-                }
-            }
-        }
-    }
-}
-`;
-
-export const emptyLinkReferenceDisplayContext = () => ({
-    payloadsByUUID: {},
-    edgesByID: {},
-});
-
-export const buildLinkReferenceDisplayContext = (data) => {
-    const payloadsByUUID = (data?.payload || []).reduce((previous, payload) => {
-        previous[payload.uuid] = payload;
-        return previous;
-    }, {});
-    const edgesByID = (data?.callbackgraphedge || []).reduce((previous, edge) => {
-        previous[edge.id] = edge;
-        return previous;
-    }, {});
-    return {payloadsByUUID, edgesByID};
-}
-
-export const getLinkReferenceLookupVariables = (references) => {
-    const payloadUUIDs = new Set();
-    const edgeIDs = new Set();
-    (references || []).forEach((reference) => {
-        if(!isLinkReference(reference)){
-            return;
-        }
-        if(reference.linkType === linkReferenceKinds.payload && reference.args?.payload){
-            payloadUUIDs.add(reference.args.payload);
-        }
-        if(reference.linkType === linkReferenceKinds.edge && reference.args?.edge){
-            const edgeID = Number(reference.args.edge);
-            if(Number.isSafeInteger(edgeID) && edgeID > 0){
-                edgeIDs.add(edgeID);
-            }
-        }
-    });
-    return {
-        payload_uuids: Array.from(payloadUUIDs).sort((a, b) => a.localeCompare(b)),
-        edge_ids: Array.from(edgeIDs).sort((a, b) => a - b),
-    };
-}
-
-export const linkReferenceLookupVariablesKey = (variables) => {
-    return `${(variables?.payload_uuids || []).join(",")}|${(variables?.edge_ids || []).join(",")}`;
-}
-
-export const hasLinkReferenceLookupVariables = (variables) => {
-    return (variables?.payload_uuids || []).length > 0 || (variables?.edge_ids || []).length > 0;
-}
-
-const getLinkReferencePayloadLabel = (reference, linkReferences) => {
-    const payload = linkReferences?.payloadsByUUID?.[reference.args.payload];
-    return payload ? payloadFilename(payload) : compactUUID(reference.args.payload);
-}
-
-const getLinkReferenceEdgeLabel = (reference, linkReferences) => {
-    const edge = linkReferences?.edgesByID?.[Number(reference.args.edge)];
-    if(edge?.destination?.display_id && edge?.c2profile?.name){
-        return `callback ${edge.destination.display_id} via ${edge.c2profile.name}`;
-    }
-    return `Callback graph edge ${reference.args.edge}`;
-}
-
-export const getLinkTaskReferenceReviewLabel = (reference) => {
-    switch(reference.linkType){
-        case linkReferenceKinds.callback:
-            return "AgentConnect callback";
-        case linkReferenceKinds.payload:
-            return "AgentConnect payload";
-        case linkReferenceKinds.edge:
-            return "LinkInfo edge";
-        default:
-            return "Link";
+const decodeLinkFilename = (filename) => {
+    try{
+        const decoded = filename.startsWith('"') ? JSON.parse(filename) : filename;
+        return !decoded || decoded.includes("\0") ? undefined : decoded;
+    }catch(error){
+        return undefined;
     }
 }
 
-export const getLinkTaskReferenceReviewValue = (reference, context={}) => {
-    const linkReferences = context.linkReferences || emptyLinkReferenceDisplayContext();
-    switch(reference.linkType){
-        case linkReferenceKinds.callback:
-            return `Callback ${reference.args.callback} via ${reference.args.c2}`;
-        case linkReferenceKinds.payload:
-            return `${getLinkReferencePayloadLabel(reference, linkReferences)} on ${reference.args.host} via ${reference.args.c2}`;
-        case linkReferenceKinds.edge:
-            return getLinkReferenceEdgeLabel(reference, linkReferences);
-        default:
-            return reference.raw;
+const formatLinkProfile = (profile) => profile ? `,c2=${profile}` : "";
+
+export const formatLinkCallbackReference = (callbackDisplayID, c2ProfileName) =>
+    `@link:callback=${callbackDisplayID}${formatLinkProfile(c2ProfileName)}`;
+
+export const formatLinkPayloadReference = (filename, host, c2ProfileName) =>
+    `@link:filename=${formatLinkFilename(filename)},host=${host.trim().toUpperCase()}${formatLinkProfile(c2ProfileName)}`;
+
+export const getLinkTaskReferenceReviewLabel = (reference) =>
+    reference.linkType === linkReferenceKinds.callback ? "Link callback" : "Link payload";
+
+export const getLinkTaskReferenceReviewValue = (reference) => {
+    /*
+    const profile = reference.args.c2 ? ` via ${reference.args.c2}` : "";
+    if(reference.linkType === linkReferenceKinds.callback){
+        return `Callback ${reference.args.callback}${profile}`;
     }
+    return `${reference.filename} on ${reference.args.host}${profile}`;
+
+     */
+    return reference.raw;
 }
 
-export function LinkReferenceToken({reference, linkReferences}) {
+export function LinkReferenceTokenDisplay({reference}) {
     return (
         <MythicStyledTooltip title={reference.raw}>
             <span className="mythic-reference-token text-xs font-700 leading-140 items-center inline-flex max-w-full min-w-0 wrap-anywhere rounded cursor-pointer mythic-tone-secondary bg-tone-1 border border-tone-2 font-mono">
-                {getLinkTaskReferenceReviewValue(reference, {linkReferences})}
+                {getLinkTaskReferenceReviewValue(reference)}
             </span>
         </MythicStyledTooltip>
     )
@@ -258,7 +185,7 @@ export function LinkReferenceToken({reference, linkReferences}) {
 const linkReferencePickerQuery = gql`
 query LinkReferencePicker($operation_id: Int!, $callback_id: Int!) {
     callback(
-        where: {active: {_eq: true}, operation_id: {_eq: $operation_id}, c2profileparametersinstances: {c2profile: {is_p2p: {_eq: true}}}},
+        where: {active: {_eq: true}, operation_id: {_eq: $operation_id}, callbackc2profiles: {c2profile: {is_p2p: {_eq: true}, deleted: {_eq: false}}}},
         order_by: {display_id: desc}
     ) {
         id
@@ -282,7 +209,7 @@ query LinkReferencePicker($operation_id: Int!, $callback_id: Int!) {
                 command_name
             }
         }
-        c2profileparametersinstances(where: {c2profile: {is_p2p: {_eq: true}}}) {
+        callbackc2profiles(where: {c2profile: {is_p2p: {_eq: true}, deleted: {_eq: false}}}) {
             c2profile {
                 id
                 name
@@ -290,7 +217,7 @@ query LinkReferencePicker($operation_id: Int!, $callback_id: Int!) {
         }
     }
     payload(
-        where: {deleted: {_eq: false}, build_phase: {_eq: "success"}, operation_id: {_eq: $operation_id}, c2profileparametersinstances: {c2profile: {is_p2p: {_eq: true}}}},
+        where: {deleted: {_eq: false}, build_phase: {_eq: "success"}, operation_id: {_eq: $operation_id}, payloadc2profiles: {c2profile: {is_p2p: {_eq: true}, deleted: {_eq: false}}}},
         order_by: {id: desc}
     ) {
         id
@@ -309,7 +236,7 @@ query LinkReferencePicker($operation_id: Int!, $callback_id: Int!) {
             display_id
             command_name
         }
-        c2profileparametersinstances(where: {c2profile: {is_p2p: {_eq: true}}}) {
+        payloadc2profiles(where: {c2profile: {is_p2p: {_eq: true}, deleted: {_eq: false}}}) {
             c2profile {
                 id
                 name
@@ -317,13 +244,13 @@ query LinkReferencePicker($operation_id: Int!, $callback_id: Int!) {
         }
     }
     payloadonhost(
-        where: {deleted: {_eq: false}, operation_id: {_eq: $operation_id}, payload: {c2profileparametersinstances: {c2profile: {is_p2p: {_eq: true}}}}},
+        where: {deleted: {_eq: false}, operation_id: {_eq: $operation_id}, payload: {payloadc2profiles: {c2profile: {is_p2p: {_eq: true}, deleted: {_eq: false}}}}},
         order_by: {host: asc}
     ) {
         host
     }
     callbackgraphedge(
-        where: {operation_id: {_eq: $operation_id}, _or: [{source_id: {_eq: $callback_id}}, {destination_id: {_eq: $callback_id}}]},
+        where: {operation_id: {_eq: $operation_id}, c2profile: {is_p2p: {_eq: true}, deleted: {_eq: false}}, _or: [{source_id: {_eq: $callback_id}}, {destination_id: {_eq: $callback_id}}]},
         order_by: {id: desc}
     ) {
         id
@@ -340,6 +267,12 @@ query LinkReferencePicker($operation_id: Int!, $callback_id: Int!) {
             user
             pid
             description
+            callbackc2profiles(where: {c2profile: {is_p2p: {_eq: true}, deleted: {_eq: false}}}) {
+                c2profile {
+                    id
+                    name
+                }
+            }
             payload {
                 uuid
                 description
@@ -358,6 +291,12 @@ query LinkReferencePicker($operation_id: Int!, $callback_id: Int!) {
             user
             pid
             description
+            callbackc2profiles(where: {c2profile: {is_p2p: {_eq: true}, deleted: {_eq: false}}}) {
+                c2profile {
+                    id
+                    name
+                }
+            }
             payload {
                 uuid
                 description
@@ -373,15 +312,14 @@ query LinkReferencePicker($operation_id: Int!, $callback_id: Int!) {
 }
 `;
 
-const getUniqueP2PProfiles = (instances) => {
-    const byName = {};
-    (instances || []).forEach((instance) => {
-        const profile = instance?.c2profile;
-        if(profile?.name){
-            byName[profile.name] = profile;
+export const getLinkProfileChoices = (associations) => {
+    const profiles = new Map();
+    for(const {c2profile} of associations || []){
+        if(c2profile?.name){
+            profiles.set(c2profile.id, c2profile);
         }
-    });
-    return Object.values(byName).sort((a, b) => a.name.localeCompare(b.name));
+    }
+    return [...profiles.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 const optionMatchesSearch = (option, search) => {
@@ -409,7 +347,7 @@ const callbackUserPidLabel = (callback) => {
 
 const buildCallbackOptions = (callbacks) => {
     return (callbacks || []).map((callback) => {
-        const profiles = getUniqueP2PProfiles(callback.c2profileparametersinstances);
+        const profiles = getLinkProfileChoices(callback.callbackc2profiles);
         const filename = payloadFilename(callback.payload);
         const sourceTask = taskLabel(callback.payload?.task);
         return {
@@ -435,8 +373,8 @@ const buildCallbackOptions = (callbacks) => {
 }
 
 const buildPayloadOptions = (payloads) => {
-    return (payloads || []).map((payload) => {
-        const profiles = getUniqueP2PProfiles(payload.c2profileparametersinstances);
+    return (payloads || []).filter(payload => payload.filemetum?.filename_text).map((payload) => {
+        const profiles = getLinkProfileChoices(payload.payloadc2profiles);
         const filename = payloadFilename(payload);
         const sourceTask = taskLabel(payload.task);
         return {
@@ -460,17 +398,13 @@ const buildPayloadOptions = (payloads) => {
     });
 }
 
-const edgePeer = (edge, callbackID) => {
-    return String(edge.source?.id) === String(callbackID) ? edge.destination : edge.source;
-}
-
 const buildEdgeOptions = (edges, callbackID) => {
-    return (edges || []).filter((edge) => edge.c2profile?.is_p2p).map((edge) => {
-        const peer = edgePeer(edge, callbackID);
+    return getPreferredLinkEdges(edges, callbackID).map((edge) => {
+        const peer = getLinkPeer(edge, callbackID);
         const filename = payloadFilename(peer?.payload);
         const connectionActive = !edge.end_timestamp;
         const edgeSummary = {
-            edgeLabel: `Edge ${edge.id}`,
+            endedAt: edge.end_timestamp,
             host: peer?.host || "Unknown host",
             callbackLabel: peer?.display_id ? `Callback ${peer.display_id}` : "Callback unknown",
             userPidLabel: callbackUserPidLabel(peer),
@@ -487,11 +421,10 @@ const buildEdgeOptions = (edges, callbackID) => {
             title: edgeSummary.host,
             subtitle: `${edgeSummary.callbackLabel} · ${edgeSummary.userPidLabel}`,
             detail: `${edgeSummary.payloadType} · ${edgeSummary.connectionLabel} · ${edgeSummary.c2ProfileName} · ${filename}`,
-            profiles: edge.c2profile?.name ? [edge.c2profile] : [],
+            profiles: [edge.c2profile],
+            callback: peer,
             edgeSummary,
-            edge,
             searchText: [
-                edge.id,
                 edge.c2profile?.name,
                 peer?.display_id,
                 peer?.host,
@@ -510,21 +443,114 @@ const getHostOptions = (data) => {
     const hosts = new Set();
     (data?.callback || []).forEach((callback) => {
         if(callback.host){
-            hosts.add(String(callback.host).toUpperCase());
+            hosts.add(callback.host.toUpperCase());
         }
     });
     (data?.payloadonhost || []).forEach((payloadOnHost) => {
         if(payloadOnHost.host){
-            hosts.add(String(payloadOnHost.host).toUpperCase());
+            hosts.add(payloadOnHost.host.toUpperCase());
         }
     });
     return Array.from(hosts).sort((a, b) => a.localeCompare(b));
 }
 
+export function useLinkReferenceOptions(operationID, callbackID, skip = false) {
+    const {data, loading, error} = useQuery(linkReferencePickerQuery, {
+        fetchPolicy: "cache-and-network",
+        skip: skip || !operationID || !callbackID,
+        variables: {operation_id: operationID, callback_id: callbackID},
+    });
+    const callbackOptions = React.useMemo(() => buildCallbackOptions(data?.callback), [data]);
+    const payloadOptions = React.useMemo(() => buildPayloadOptions(data?.payload), [data]);
+    const edgeOptions = React.useMemo(() => buildEdgeOptions(data?.callbackgraphedge, callbackID), [callbackID, data]);
+    const hostOptions = React.useMemo(() => getHostOptions(data), [data]);
+    return {loading, error, callbackOptions, payloadOptions, edgeOptions, hostOptions};
+}
+
+export function getLinkCompletionContext(text, cursor) {
+    let nextIndex = 0;
+    for(const match of text.matchAll(linkReferenceRegex)){
+        if(match.index >= cursor){
+            break;
+        }
+        if(match.index < nextIndex || (match.index > 0 && !/[\s"']/.test(text[match.index - 1]))){
+            continue;
+        }
+        const link = scanLinkReference(text, match.index);
+        nextIndex = link.end;
+        if(cursor < link.bodyStart || cursor > link.end){
+            continue;
+        }
+        const {argumentRanges} = link;
+        const range = argumentRanges.find(({start, end}) => start <= cursor && cursor <= end);
+        const equals = text.indexOf("=", range.start);
+        const completingValue = equals !== -1 && equals < cursor;
+        const start = completingValue ? equals + 1 : range.start;
+        const otherArgs = argumentRanges.filter(argument => argument !== range)
+            .map(argument => text.slice(argument.start, argument.end));
+        return {
+            start,
+            end: range.end,
+            key: completingValue ? text.slice(range.start, equals).toLowerCase() : "",
+            prefix: text.slice(start, cursor),
+            args: parseLinkReferenceArguments(otherArgs) || {},
+        };
+    }
+    return undefined;
+}
+
+export function getLinkCompletionOptions(context, parameterType, data) {
+    const {key, prefix, args} = context;
+    const isLinkInfo = parameterType === "LinkInfo";
+    const callbacks = isLinkInfo ? data.edgeOptions : data.callbackOptions;
+    let choices;
+    switch(key){
+        case "":
+            if(args.callback || (args.host && args.filename)){
+                choices = args.c2 ? [] : ["c2="];
+            }else if(isLinkInfo){
+                choices = ["callback="];
+            }else if(args.host){
+                choices = ["filename="];
+            }else if(args.filename){
+                choices = ["host="];
+            }else{
+                choices = prefix.toLowerCase().startsWith("f") ? ["filename="] : ["host=", "callback="];
+            }
+            break;
+        case "host":
+            choices = isLinkInfo ? [] : data.hostOptions;
+            break;
+        case "filename":
+            choices = isLinkInfo ? [] : data.payloadOptions
+                .filter(option => !args.c2 || option.profiles.some(profile => profile.name.toLowerCase() === args.c2.toLowerCase()))
+                .map(option => option.title);
+            break;
+        case "callback":
+            choices = callbacks.map(option => String(option.callback.display_id));
+            break;
+        case "c2": {
+            const options = args.callback
+                ? callbacks.filter(option => Number(args.callback) === option.callback.display_id)
+                : data.payloadOptions.filter(option => args.filename && option.title === decodeLinkFilename(args.filename));
+            choices = options.flatMap(option => option.profiles.map(profile => profile.name));
+            break;
+        }
+        default:
+            choices = [];
+    }
+    const filenamePrefix = prefix.startsWith('"')
+        ? decodeLinkFilename(prefix) ?? decodeLinkFilename(prefix + '"') ?? prefix.slice(1)
+        : prefix;
+    const search = (key === "filename" ? filenamePrefix : prefix).toLowerCase();
+    const matches = [...new Set(choices)].filter(choice => choice.toLowerCase().startsWith(search));
+    return key === "filename" ? matches.map(formatLinkFilename) : matches;
+}
+
 function LinkInfoEdgeOptionSummary({option, icon}) {
     const edgeSummary = option.edgeSummary;
     const secondaryDetails = [
-        edgeSummary.edgeLabel,
+        edgeSummary.endedAt,
         edgeSummary.c2ProfileName,
         edgeSummary.filename,
         edgeSummary.description,
@@ -560,15 +586,11 @@ function LinkReferenceOption({option, host, onSelect}) {
     const requiresHost = option.type === linkReferenceKinds.payload;
     const hostReady = !requiresHost || String(host || "").trim() !== "";
     const onSelectWithProfile = (profile) => {
-        if(option.type === linkReferenceKinds.callback){
-            onSelect(formatLinkCallbackReference(option.callback.display_id, profile.name));
-            return;
-        }
         if(option.type === linkReferenceKinds.payload){
-            onSelect(formatLinkPayloadReference(option.payload.uuid, host, profile.name));
-            return;
+            onSelect(formatLinkPayloadReference(option.title, host, profile.name));
+        }else{
+            onSelect(formatLinkCallbackReference(option.callback.display_id, profile.name));
         }
-        onSelect(formatLinkEdgeReference(option.edge.id));
     }
     const onSelectFromRow = () => {
         if(requiresHost && !hostReady){
@@ -627,7 +649,7 @@ function LinkReferenceOption({option, host, onSelect}) {
                             onSelectWithProfile(profile);
                         }}
                     >
-                        {option.type === linkReferenceKinds.edge ? "Use edge" : `Use ${profile.name}`}
+                        {`Use ${profile.name}`}
                     </MythicActionButton>
                 ))}
                 {!hostReady &&
@@ -644,15 +666,8 @@ export function LinkReferencePickerDialog({operation_id, callback_id, parameterT
     const [search, setSearch] = React.useState("");
     const [host, setHost] = React.useState(String(defaultHost || "").toUpperCase());
     const [agentConnectTab, setAgentConnectTab] = React.useState(linkReferenceKinds.callback);
-    const {data, loading, error} = useQuery(linkReferencePickerQuery, {
-        fetchPolicy: "no-cache",
-        skip: !operation_id || !callback_id,
-        variables: {operation_id, callback_id},
-    });
-    const callbackOptions = React.useMemo(() => buildCallbackOptions(data?.callback), [data]);
-    const payloadOptions = React.useMemo(() => buildPayloadOptions(data?.payload), [data]);
-    const edgeOptions = React.useMemo(() => buildEdgeOptions(data?.callbackgraphedge, callback_id), [callback_id, data]);
-    const hostOptions = React.useMemo(() => getHostOptions(data), [data]);
+    const {loading, error, callbackOptions, payloadOptions, edgeOptions, hostOptions} =
+        useLinkReferenceOptions(operation_id, callback_id);
     const options = React.useMemo(() => {
         if(parameterType === "LinkInfo"){
             return edgeOptions;

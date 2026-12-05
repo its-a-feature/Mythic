@@ -382,7 +382,9 @@ export function PayloadsTableRow(props){
     }
     const onCloseFilenameDisplay = () => {
         setOpenFilenameDialog(false);
-        props.onChangeFilename();
+        if(props.onChangeFilename){
+            props.onChangeFilename();
+        }
     }
     const shouldDisplay = React.useMemo(() => {
       if(!props.deleted){

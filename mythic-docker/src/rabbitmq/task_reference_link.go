@@ -2,30 +2,36 @@ package rabbitmq
 
 import (
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/its-a-feature/Mythic/database"
 	databaseStructs "github.com/its-a-feature/Mythic/database/structs"
 	"github.com/jmoiron/sqlx"
 )
 
+var quotedLinkFilenamePattern = regexp.MustCompile(`(?i)@link:(?:[^=,\s"']+=[^,\s"']+,)*filename="(?:[^"\\]|\\.)*"`)
+
 const (
 	taskReferenceLinkKeyword = "link"
 
 	taskReferenceLinkKindCallback = "callback"
-	taskReferenceLinkKindPayload  = "payload"
-	taskReferenceLinkKindEdge     = "edge"
+	taskReferenceLinkKindFilename = "filename"
+	taskReferenceLinkKindHost     = "host"
+	taskReferenceLinkKindC2       = "c2"
 )
 
 type linkTaskReferenceProvider struct{}
 
 type linkTaskReferenceC2Profile struct {
-	ID    int    `db:"id"`
-	Name  string `db:"name"`
-	IsP2P bool   `db:"is_p2p"`
+	ID   int    `db:"id"`
+	Name string `db:"name"`
 }
 
 type linkTaskReferenceC2Parameter struct {
@@ -47,21 +53,6 @@ type linkTaskReferenceCallback struct {
 type linkTaskReferencePayload struct {
 	ID   int    `db:"id"`
 	UUID string `db:"uuid"`
-}
-
-type linkTaskReferenceEdge struct {
-	ID                         int    `db:"id"`
-	SourceID                   int    `db:"source_id"`
-	DestinationID              int    `db:"destination_id"`
-	C2ProfileID                int    `db:"c2_profile_id"`
-	C2ProfileName              string `db:"c2profile_name"`
-	C2ProfileIsP2P             bool   `db:"c2profile_is_p2p"`
-	SourceHost                 string `db:"source_host"`
-	SourceAgentCallbackID      string `db:"source_agent_callback_id"`
-	SourcePayloadUUID          string `db:"source_payload_uuid"`
-	DestinationHost            string `db:"destination_host"`
-	DestinationAgentCallbackID string `db:"destination_agent_callback_id"`
-	DestinationPayloadUUID     string `db:"destination_payload_uuid"`
 }
 
 func init() {
@@ -91,7 +82,7 @@ func (linkTaskReferenceProvider) ValidateReference(reference taskReference, stru
 		return fmt.Errorf("@link references are only supported as structured AgentConnect or LinkInfo parameter values")
 	}
 	if reference.Field != "" {
-		return fmt.Errorf("@link references do not support scalar fields")
+		return fmt.Errorf("@link references do not support .field")
 	}
 	args, err := parseLinkTaskReferenceArguments(reference.Selector)
 	if err != nil {
@@ -101,29 +92,18 @@ func (linkTaskReferenceProvider) ValidateReference(reference taskReference, stru
 	if err != nil {
 		return err
 	}
-	switch reference.ParameterType {
-	case COMMAND_PARAMETER_TYPE_CONNECTION_INFO:
-		switch referenceKind {
-		case taskReferenceLinkKindCallback:
-			_, err = linkTaskReferencePositiveInt(args[taskReferenceLinkKindCallback], "callback")
-		case taskReferenceLinkKindPayload:
-			err = validateLinkTaskReferencePayloadArguments(args)
-		case taskReferenceLinkKindEdge:
-			err = fmt.Errorf("AgentConnect parameters require @link callback or payload references")
-		}
-	case COMMAND_PARAMETER_TYPE_LINK_INFO:
-		if referenceKind != taskReferenceLinkKindEdge {
-			err = fmt.Errorf("LinkInfo parameters require @link:edge=<callbackgraphedge_id> references")
-		} else {
-			_, err = linkTaskReferencePositiveInt(args[taskReferenceLinkKindEdge], "edge")
-		}
-	default:
-		err = fmt.Errorf("@link references must be used with AgentConnect or LinkInfo parameters")
+	if reference.ParameterType != COMMAND_PARAMETER_TYPE_LINK_INFO && reference.ParameterType != COMMAND_PARAMETER_TYPE_CONNECTION_INFO {
+		return fmt.Errorf("@link references must be used with AgentConnect or LinkInfo parameters")
 	}
-	if err != nil {
+	if referenceKind == taskReferenceLinkKindCallback {
+		_, err = linkTaskReferencePositiveInt(args[taskReferenceLinkKindCallback], "callback")
 		return err
 	}
-	return nil
+	if reference.ParameterType == COMMAND_PARAMETER_TYPE_LINK_INFO {
+		return fmt.Errorf("LinkInfo parameters require an @link:callback=<display_id> reference")
+	}
+	_, err = decodeLinkTaskReferenceFilename(args[taskReferenceLinkKindFilename])
+	return err
 }
 
 func (provider linkTaskReferenceProvider) BatchResolveTaskReferences(context taskReferenceResolveContext, references []taskReference) (map[taskReference]taskReferenceResolvedValue, error) {
@@ -137,26 +117,16 @@ func (provider linkTaskReferenceProvider) BatchResolveTaskReferences(context tas
 		if err != nil {
 			return nil, err
 		}
-		switch referenceKind {
-		case taskReferenceLinkKindCallback:
-			resolvedValue, err := provider.resolveCallbackReference(context, reference, args)
-			if err != nil {
-				return nil, err
-			}
-			resolved[reference] = resolvedValue
-		case taskReferenceLinkKindPayload:
-			resolvedValue, err := provider.resolvePayloadReference(context, reference, args)
-			if err != nil {
-				return nil, err
-			}
-			resolved[reference] = resolvedValue
-		case taskReferenceLinkKindEdge:
-			resolvedValue, err := provider.resolveEdgeReference(context, reference, args)
-			if err != nil {
-				return nil, err
-			}
-			resolved[reference] = resolvedValue
+		var resolvedValue taskReferenceResolvedValue
+		if referenceKind == taskReferenceLinkKindCallback {
+			resolvedValue, err = provider.resolveCallbackReference(context, reference, args)
+		} else {
+			resolvedValue, err = provider.resolvePayloadReference(context, reference, args)
 		}
+		if err != nil {
+			return nil, err
+		}
+		resolved[reference] = resolvedValue
 	}
 	return resolved, nil
 }
@@ -175,11 +145,11 @@ func (linkTaskReferenceProvider) resolveCallbackReference(context taskReferenceR
 		payload.uuid payload_uuid
 		FROM callback
 		JOIN payload ON callback.registered_payload_id = payload.id
-		WHERE callback.display_id=$1 AND callback.operation_id=$2 AND callback.active=true`,
+		WHERE callback.display_id=$1 AND callback.operation_id=$2`,
 		callbackDisplayID, context.OperationID)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return taskReferenceResolvedValue{}, fmt.Errorf("callback reference %s was not found in this operation or is not active", reference.Raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			return taskReferenceResolvedValue{}, fmt.Errorf("callback reference %s was not found in this operation", reference.Raw)
 		}
 		return taskReferenceResolvedValue{}, fmt.Errorf("failed to resolve callback reference %s: %w", reference.Raw, err)
 	}
@@ -197,112 +167,95 @@ func (linkTaskReferenceProvider) resolveCallbackReference(context taskReferenceR
 }
 
 func (linkTaskReferenceProvider) resolvePayloadReference(context taskReferenceResolveContext, reference taskReference, args map[string]string) (taskReferenceResolvedValue, error) {
-	payload := linkTaskReferencePayload{}
-	err := database.DB.Get(&payload, `SELECT id, uuid
-		FROM payload
-		WHERE uuid=$1 AND operation_id=$2 AND deleted=false AND build_phase=$3`,
-		args[taskReferenceLinkKindPayload], context.OperationID, PAYLOAD_BUILD_STATUS_SUCCESS)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return taskReferenceResolvedValue{}, fmt.Errorf("payload reference %s was not found in this operation or is not successfully built", reference.Raw)
-		}
-		return taskReferenceResolvedValue{}, fmt.Errorf("failed to resolve payload reference %s: %w", reference.Raw, err)
-	}
-	c2Profile, err := getLinkTaskReferencePayloadC2Profile(payload.ID, args["c2"])
+	filename, err := decodeLinkTaskReferenceFilename(args[taskReferenceLinkKindFilename])
 	if err != nil {
 		return taskReferenceResolvedValue{}, err
 	}
-	parameters, err := getLinkTaskReferenceC2ParametersForPayload(payload.ID, c2Profile.ID)
+	var build linkTaskReferencePayload
+	err = database.DB.Get(&build, `SELECT payload.id, payload.uuid
+		FROM payload
+		JOIN filemeta ON payload.file_id=filemeta.id
+		WHERE filemeta.filename=convert_to($1, 'UTF8')
+			AND payload.operation_id=$2 AND NOT payload.deleted AND payload.build_phase=$3
+			AND ($4='' OR EXISTS (
+				SELECT 1 FROM payloadc2profiles
+				JOIN c2profile ON payloadc2profiles.c2_profile_id=c2profile.id
+				WHERE payloadc2profiles.payload_id=payload.id
+					AND NOT c2profile.deleted AND c2profile.is_p2p AND lower(c2profile.name)=lower($4)
+			))
+		ORDER BY payload.id DESC
+		LIMIT 1`, filename, context.OperationID, PAYLOAD_BUILD_STATUS_SUCCESS, args["c2"])
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			if args["c2"] != "" {
+				return taskReferenceResolvedValue{}, fmt.Errorf("no successful payload named %q with P2P c2 profile %q was found in this operation", filename, args["c2"])
+			}
+			return taskReferenceResolvedValue{}, fmt.Errorf("no successful payload named %q was found in this operation", filename)
+		}
+		return taskReferenceResolvedValue{}, fmt.Errorf("failed to resolve payload reference %s: %w", reference.Raw, err)
+	}
+	c2Profile, err := getLinkTaskReferencePayloadC2Profile(build.ID, args["c2"])
+	if err != nil {
+		return taskReferenceResolvedValue{}, err
+	}
+	parameters, err := getLinkTaskReferenceC2ParametersForPayload(build.ID, c2Profile.ID)
 	if err != nil {
 		return taskReferenceResolvedValue{}, err
 	}
 	host := strings.ToUpper(strings.TrimSpace(args["host"]))
 	return taskReferenceResolvedValue{
-		Structured: linkTaskReferenceAgentConnectValue(host, payload.UUID, "", c2Profile.Name, parameters),
+		Structured: linkTaskReferenceAgentConnectValue(host, build.UUID, "", c2Profile.Name, parameters),
 		PostCreateActions: []taskReferencePostCreateAction{
-			newPayloadOnHostTaskReferenceAction(context.OperationID, payload.ID, host),
+			{
+				Description: fmt.Sprintf("ensure payload %d is tracked on host %s", build.ID, host),
+				Execute: func(tx *sqlx.Tx, task databaseStructs.Task) error {
+					return ensurePayloadOnHostForTaskReference(tx, context.OperationID, build.ID, host, task.ID)
+				},
+			},
 		},
-	}, nil
-}
-
-func (linkTaskReferenceProvider) resolveEdgeReference(context taskReferenceResolveContext, reference taskReference, args map[string]string) (taskReferenceResolvedValue, error) {
-	if context.CallbackID <= 0 {
-		return taskReferenceResolvedValue{}, fmt.Errorf("@link edge references require the current callback context")
-	}
-	edgeID, err := linkTaskReferencePositiveInt(args[taskReferenceLinkKindEdge], "edge")
-	if err != nil {
-		return taskReferenceResolvedValue{}, err
-	}
-	edge := linkTaskReferenceEdge{}
-	err = database.DB.Get(&edge, `SELECT
-		callbackgraphedge.id,
-		callbackgraphedge.source_id,
-		callbackgraphedge.destination_id,
-		callbackgraphedge.c2_profile_id,
-		c2profile.name c2profile_name,
-		c2profile.is_p2p c2profile_is_p2p,
-		source.host source_host,
-		source.agent_callback_id source_agent_callback_id,
-		source_payload.uuid source_payload_uuid,
-		destination.host destination_host,
-		destination.agent_callback_id destination_agent_callback_id,
-		destination_payload.uuid destination_payload_uuid
-		FROM callbackgraphedge
-		JOIN c2profile ON callbackgraphedge.c2_profile_id = c2profile.id
-		JOIN callback source ON callbackgraphedge.source_id = source.id
-		JOIN callback destination ON callbackgraphedge.destination_id = destination.id
-		JOIN payload source_payload ON source.registered_payload_id = source_payload.id
-		JOIN payload destination_payload ON destination.registered_payload_id = destination_payload.id
-		WHERE callbackgraphedge.id=$1 AND callbackgraphedge.operation_id=$2`,
-		edgeID, context.OperationID)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return taskReferenceResolvedValue{}, fmt.Errorf("callback graph edge reference %s was not found in this operation", reference.Raw)
-		}
-		return taskReferenceResolvedValue{}, fmt.Errorf("failed to resolve callback graph edge reference %s: %w", reference.Raw, err)
-	}
-	if !edge.C2ProfileIsP2P {
-		return taskReferenceResolvedValue{}, fmt.Errorf("callback graph edge %d uses non-P2P c2 profile %q", edge.ID, edge.C2ProfileName)
-	}
-	linkedCallbackID := edge.SourceID
-	host := edge.SourceHost
-	callbackUUID := edge.SourceAgentCallbackID
-	payloadUUID := edge.SourcePayloadUUID
-	if edge.SourceID == context.CallbackID {
-		linkedCallbackID = edge.DestinationID
-		host = edge.DestinationHost
-		callbackUUID = edge.DestinationAgentCallbackID
-		payloadUUID = edge.DestinationPayloadUUID
-	} else if edge.DestinationID != context.CallbackID {
-		return taskReferenceResolvedValue{}, fmt.Errorf("callback graph edge %d is not connected to the current callback", edge.ID)
-	}
-	parameters, err := getLinkTaskReferenceC2ParametersForCallback(linkedCallbackID, edge.C2ProfileID)
-	if err != nil {
-		return taskReferenceResolvedValue{}, err
-	}
-	return taskReferenceResolvedValue{
-		Structured: linkTaskReferenceAgentConnectValue(host, payloadUUID, callbackUUID, edge.C2ProfileName, parameters),
 	}, nil
 }
 
 func parseLinkTaskReferenceArguments(body string) (map[string]string, error) {
 	args := make(map[string]string)
-	for _, part := range strings.Split(body, ",") {
-		key, value, ok := strings.Cut(part, "=")
+	for {
+		key, remainder, ok := strings.Cut(body, "=")
 		if !ok {
 			return nil, fmt.Errorf("@link references require comma-separated key=value arguments")
 		}
 		key = strings.ToLower(strings.TrimSpace(key))
-		value = strings.TrimSpace(value)
-		if key == "" || value == "" {
+		remainder = strings.TrimLeft(remainder, " \t\r\n")
+		start := 0
+		if key == taskReferenceLinkKindFilename && strings.HasPrefix(remainder, `"`) {
+			for start = 1; start < len(remainder); start++ {
+				if remainder[start] == '\\' {
+					start++
+				} else if remainder[start] == '"' {
+					break
+				}
+			}
+			if start >= len(remainder) {
+				return nil, fmt.Errorf("@link filename has an unterminated quote")
+			}
+			start++
+		}
+		valueEnd := len(remainder)
+		if comma := strings.IndexByte(remainder[start:], ','); comma != -1 {
+			valueEnd = start + comma
+		}
+		value := strings.TrimSpace(remainder[:valueEnd])
+		if key == "" || strings.ContainsAny(key, ",\"'") || value == "" {
 			return nil, fmt.Errorf("@link reference arguments require non-empty keys and values")
 		}
 		if _, exists := args[key]; exists {
 			return nil, fmt.Errorf("@link reference argument %q was supplied more than once", key)
 		}
 		args[key] = value
+		if valueEnd == len(remainder) {
+			return args, nil
+		}
+		body = remainder[valueEnd+1:]
 	}
-	return args, nil
 }
 
 func canonicalLinkTaskReferenceSelector(args map[string]string) string {
@@ -319,38 +272,38 @@ func canonicalLinkTaskReferenceSelector(args map[string]string) string {
 }
 
 func linkTaskReferenceKind(args map[string]string) (string, error) {
-	if _, ok := args[taskReferenceLinkKindCallback]; ok {
-		return taskReferenceLinkKindCallback, requireExactLinkTaskReferenceKeys(args, taskReferenceLinkKindCallback, "c2")
-	}
-	if _, ok := args[taskReferenceLinkKindPayload]; ok {
-		return taskReferenceLinkKindPayload, requireExactLinkTaskReferenceKeys(args, taskReferenceLinkKindPayload, "host", "c2")
-	}
-	if _, ok := args[taskReferenceLinkKindEdge]; ok {
-		return taskReferenceLinkKindEdge, requireExactLinkTaskReferenceKeys(args, taskReferenceLinkKindEdge)
-	}
-	return "", fmt.Errorf("@link references require one of callback, payload, or edge")
-}
-
-func requireExactLinkTaskReferenceKeys(args map[string]string, requiredKeys ...string) error {
-	if len(args) != len(requiredKeys) {
-		return fmt.Errorf("@link reference has unexpected arguments")
-	}
-	for _, key := range requiredKeys {
-		if strings.TrimSpace(args[key]) == "" {
-			return fmt.Errorf("@link reference is missing required %q argument", key)
+	for key := range args {
+		switch key {
+		case taskReferenceLinkKindCallback, taskReferenceLinkKindFilename, "host", "c2":
+		default:
+			return "", fmt.Errorf("@link reference has unexpected argument %q", key)
 		}
 	}
-	return nil
+	if args[taskReferenceLinkKindCallback] != "" {
+		if args[taskReferenceLinkKindFilename] != "" || args["host"] != "" {
+			return "", fmt.Errorf("@link callback references accept only callback and optional c2 name")
+		}
+		return taskReferenceLinkKindCallback, nil
+	}
+	if args[taskReferenceLinkKindFilename] == "" || args["host"] == "" {
+		return "", fmt.Errorf("@link references require callback or both filename and host and optional c2 name")
+	}
+	return taskReferenceLinkKindFilename, nil
 }
 
-func validateLinkTaskReferencePayloadArguments(args map[string]string) error {
-	if strings.TrimSpace(args[taskReferenceLinkKindPayload]) == "" {
-		return fmt.Errorf("@link payload references require a payload uuid")
+func decodeLinkTaskReferenceFilename(value string) (string, error) {
+	filename := value
+	if strings.HasPrefix(value, `"`) {
+		if err := json.Unmarshal([]byte(value), &filename); err != nil {
+			return "", fmt.Errorf("@link filename %q has invalid quoting", value)
+		}
+	} else if strings.ContainsAny(value, " \t\r\n\"'") {
+		return "", fmt.Errorf("@link filenames containing spaces or quotes must be double-quoted")
 	}
-	if strings.TrimSpace(args["host"]) == "" {
-		return fmt.Errorf("@link payload references require a host")
+	if filename == "" || !utf8.ValidString(filename) || strings.ContainsRune(filename, 0) {
+		return "", fmt.Errorf("@link filename %q is invalid", value)
 	}
-	return nil
+	return filename, nil
 }
 
 func linkTaskReferencePositiveInt(value string, label string) (int, error) {
@@ -361,42 +314,49 @@ func linkTaskReferencePositiveInt(value string, label string) (int, error) {
 	return parsed, nil
 }
 
-func getLinkTaskReferenceCallbackC2Profile(callbackID int, c2ProfileName string) (linkTaskReferenceC2Profile, error) {
-	c2Profile := linkTaskReferenceC2Profile{}
-	err := database.DB.Get(&c2Profile, `SELECT c2profile.id, c2profile.name, c2profile.is_p2p
+func getLinkTaskReferenceCallbackC2Profile(callbackID int, profileName string) (linkTaskReferenceC2Profile, error) {
+	var profiles []linkTaskReferenceC2Profile
+	err := database.DB.Select(&profiles, `SELECT DISTINCT c2profile.id, c2profile.name
 		FROM callbackc2profiles
-		JOIN c2profile ON callbackc2profiles.c2_profile_id = c2profile.id
-		WHERE callbackc2profiles.callback_id=$1 AND lower(c2profile.name)=lower($2) AND c2profile.deleted=false`,
-		callbackID, strings.TrimSpace(c2ProfileName))
+		JOIN c2profile ON callbackc2profiles.c2_profile_id=c2profile.id
+		WHERE callbackc2profiles.callback_id=$1 AND NOT c2profile.deleted AND c2profile.is_p2p
+			AND ($2='' OR lower(c2profile.name)=lower($2))
+		LIMIT 2`, callbackID, profileName)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return c2Profile, fmt.Errorf("callback does not use c2 profile %q", c2ProfileName)
-		}
-		return c2Profile, fmt.Errorf("failed to fetch callback c2 profile %q: %w", c2ProfileName, err)
+		return linkTaskReferenceC2Profile{}, fmt.Errorf("failed to fetch callback P2P c2 profiles: %w", err)
 	}
-	if !c2Profile.IsP2P {
-		return c2Profile, fmt.Errorf("c2 profile %q is not a P2P profile", c2Profile.Name)
-	}
-	return c2Profile, nil
+	return selectLinkTaskReferenceC2Profile(profiles, profileName, "callback")
 }
 
-func getLinkTaskReferencePayloadC2Profile(payloadID int, c2ProfileName string) (linkTaskReferenceC2Profile, error) {
-	c2Profile := linkTaskReferenceC2Profile{}
-	err := database.DB.Get(&c2Profile, `SELECT c2profile.id, c2profile.name, c2profile.is_p2p
+func getLinkTaskReferencePayloadC2Profile(payloadID int, profileName string) (linkTaskReferenceC2Profile, error) {
+	var profiles []linkTaskReferenceC2Profile
+	err := database.DB.Select(&profiles, `SELECT DISTINCT c2profile.id, c2profile.name
 		FROM payloadc2profiles
-		JOIN c2profile ON payloadc2profiles.c2_profile_id = c2profile.id
-		WHERE payloadc2profiles.payload_id=$1 AND lower(c2profile.name)=lower($2) AND c2profile.deleted=false`,
-		payloadID, strings.TrimSpace(c2ProfileName))
+		JOIN c2profile ON payloadc2profiles.c2_profile_id=c2profile.id
+		WHERE payloadc2profiles.payload_id=$1 AND NOT c2profile.deleted AND c2profile.is_p2p
+			AND ($2='' OR lower(c2profile.name)=lower($2))
+		LIMIT 2`, payloadID, profileName)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return c2Profile, fmt.Errorf("payload does not use c2 profile %q", c2ProfileName)
+		return linkTaskReferenceC2Profile{}, fmt.Errorf("failed to fetch payload P2P c2 profiles: %w", err)
+	}
+	return selectLinkTaskReferenceC2Profile(profiles, profileName, "payload")
+}
+
+func selectLinkTaskReferenceC2Profile(profiles []linkTaskReferenceC2Profile, name, subject string) (linkTaskReferenceC2Profile, error) {
+	switch len(profiles) {
+	case 0:
+		if name == "" {
+			return linkTaskReferenceC2Profile{}, fmt.Errorf("%s has no eligible P2P c2 profiles", subject)
 		}
-		return c2Profile, fmt.Errorf("failed to fetch payload c2 profile %q: %w", c2ProfileName, err)
+		return linkTaskReferenceC2Profile{}, fmt.Errorf("%s does not use eligible P2P c2 profile %q", subject, name)
+	case 1:
+		return profiles[0], nil
+	default:
+		if name != "" {
+			return linkTaskReferenceC2Profile{}, fmt.Errorf("multiple P2P c2 profiles on the %s match %q", subject, name)
+		}
+		return linkTaskReferenceC2Profile{}, fmt.Errorf("%s has multiple P2P c2 profiles; specify c2=<profile>", subject)
 	}
-	if !c2Profile.IsP2P {
-		return c2Profile, fmt.Errorf("c2 profile %q is not a P2P profile", c2Profile.Name)
-	}
-	return c2Profile, nil
 }
 
 func getLinkTaskReferenceC2ParametersForCallback(callbackID int, c2ProfileID int) (map[string]interface{}, error) {
@@ -456,47 +416,26 @@ func linkTaskReferenceAgentConnectValue(host string, agentUUID string, callbackU
 	}
 }
 
-func newPayloadOnHostTaskReferenceAction(operationID int, payloadID int, host string) taskReferencePostCreateAction {
-	return taskReferencePostCreateAction{
-		Description: fmt.Sprintf("ensure payload %d is tracked on host %s", payloadID, host),
-		Execute: func(tx *sqlx.Tx, task databaseStructs.Task) error {
-			return ensurePayloadOnHostForTaskReference(tx, operationID, payloadID, host, task.ID)
-		},
-	}
-}
-
 func ensurePayloadOnHostForTaskReference(tx *sqlx.Tx, operationID int, payloadID int, host string, taskID int) error {
 	payloadOnHost := databaseStructs.Payloadonhost{}
 	err := tx.Get(&payloadOnHost, `SELECT id, task_id
 		FROM payloadonhost
-		WHERE operation_id=$1 AND host=$2 AND payload_id=$3 AND deleted=false
+		WHERE operation_id=$1 AND host=$2 AND payload_id=$3
 		ORDER BY id ASC
 		LIMIT 1`, operationID, host, payloadID)
 	if err == nil {
-		if !payloadOnHost.TaskID.Valid {
-			_, err = tx.Exec(`UPDATE payloadonhost SET task_id=$1 WHERE id=$2`, taskID, payloadOnHost.ID)
-		}
-		return err
-	}
-	if err != sql.ErrNoRows {
-		return err
-	}
-
-	err = tx.Get(&payloadOnHost, `SELECT id
-		FROM payloadonhost
-		WHERE operation_id=$1 AND host=$2 AND payload_id=$3 AND deleted=true
-		ORDER BY id DESC
-		LIMIT 1`, operationID, host, payloadID)
-	if err == nil {
-		_, err = tx.Exec(`UPDATE payloadonhost
+		// if it's deleted, mark it as not deleted as update it
+		if payloadOnHost.Deleted {
+			_, err = tx.Exec(`UPDATE payloadonhost
 			SET deleted=false, task_id=$1, timestamp=now()
 			WHERE id=$2`, taskID, payloadOnHost.ID)
+			return err
+		}
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if err != sql.ErrNoRows {
-		return err
-	}
-
 	_, err = tx.Exec(`INSERT INTO payloadonhost
 		(host, payload_id, operation_id, task_id)
 		VALUES ($1, $2, $3, $4)`, host, payloadID, operationID, taskID)

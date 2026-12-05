@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -414,6 +415,7 @@ func expandOperatorGenericAliasesOnce(operatorID int, scope OperatorAliasScope, 
 	if len(matches) == 0 {
 		return value, false, nil
 	}
+	quotedFilenames := quotedLinkFilenamePattern.FindAllStringIndex(value, -1)
 	var builder strings.Builder
 	lastIndex := 0
 	changed := false
@@ -424,6 +426,11 @@ func expandOperatorGenericAliasesOnce(operatorID int, scope OperatorAliasScope, 
 		nameStart := match[4]
 		nameEnd := match[5]
 		aliasStart := nameStart - 1
+		if slices.ContainsFunc(quotedFilenames, func(span []int) bool {
+			return aliasStart >= span[0] && aliasStart < span[1]
+		}) {
+			continue
+		}
 		if nameEnd < len(value) && value[nameEnd] == ':' {
 			continue
 		}

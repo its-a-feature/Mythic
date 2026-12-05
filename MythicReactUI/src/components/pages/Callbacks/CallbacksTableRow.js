@@ -30,7 +30,6 @@ import {MythicActionButton} from "../../MythicComponents/MythicActionButton";
 import {MythicStatusChip} from "../../MythicComponents/MythicStatusChip";
 import {MythicTimestamp} from "../../MythicComponents/MythicTimestamp";
 import ButtonGroup from "@mui/material/ButtonGroup";
-import Button from "@mui/material/Button";
 
 export const CallbacksTableIDCell = React.memo(({rowData, callbackDropdown, onOpenTriggerDialog, onOpenUnlockDialog}) =>{
     const dropdownAnchorRef = React.useRef(null);

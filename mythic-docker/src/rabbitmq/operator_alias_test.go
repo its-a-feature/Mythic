@@ -146,6 +146,24 @@ func TestSplitOperatorAliasExpandedTaskLineParsesNamedArguments(t *testing.T) {
 	})
 }
 
+func TestSplitOperatorAliasExpandedTaskLinePreservesQuotedLinkFilename(t *testing.T) {
+	parameters := []databaseStructs.Commandparameters{
+		{CliName: "conn", Type: COMMAND_PARAMETER_TYPE_CONNECTION_INFO, ParameterGroupName: "Default", UiPosition: 1},
+	}
+	reference := `@link:host=TARGET,filename="Agent, \"special\" \\ @literal.exe"`
+	_, params, err := SplitOperatorAliasExpandedTaskLine("link -conn "+reference, parameters)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual(t, params, map[string]interface{}{"conn": reference})
+	for _, input := range []string{params, "-conn " + reference} {
+		resolved, changed, _, err := ResolveOperatorGenericAliasesInParams(0, OperatorAliasScope{}, input)
+		if err != nil || changed || resolved != input {
+			t.Fatalf("quoted filename should be literal: got %q, changed=%v, err=%v", resolved, changed, err)
+		}
+	}
+}
+
 func TestSplitOperatorAliasExpandedTaskLineFillsPositionalsByUIPosition(t *testing.T) {
 	parameters := []databaseStructs.Commandparameters{
 		{CliName: "count", Type: COMMAND_PARAMETER_TYPE_NUMBER, ParameterGroupName: "Default", UiPosition: 2},

@@ -989,10 +989,8 @@ func SplitOperatorAliasExpandedTaskLine(line string, commandParameterSets ...[]d
 		return parameter.ParameterGroupName
 	}
 	appendUnique := func(values []string, value string) []string {
-		for _, existing := range values {
-			if existing == value {
-				return values
-			}
+		if slices.Contains(values, value) {
+			return values
 		}
 		return append(values, value)
 	}
@@ -1045,6 +1043,9 @@ func SplitOperatorAliasExpandedTaskLine(line string, commandParameterSets ...[]d
 					continue
 				}
 				backslash = false
+				if strings.HasPrefix(strings.ToLower(buffer), "@"+taskReferenceLinkKeyword+":") {
+					buffer += "\\"
+				}
 				buffer += "\\"
 				continue
 			}
@@ -1094,6 +1095,9 @@ func SplitOperatorAliasExpandedTaskLine(line string, commandParameterSets ...[]d
 			}
 			if doubleQuoted && value == '"' {
 				if backslash {
+					if strings.HasPrefix(strings.ToLower(buffer), "@"+taskReferenceLinkKeyword+":") {
+						buffer += "\\"
+					}
 					buffer += "\""
 					backslash = false
 					continue

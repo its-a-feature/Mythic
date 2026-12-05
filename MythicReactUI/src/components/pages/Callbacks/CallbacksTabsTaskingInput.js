@@ -25,14 +25,15 @@ import {getReadableTextColor, isValidHexColor} from "../../MythicComponents/Myth
 import {copyStringToClipboard} from "../../utilities/Clipboard";
 import {MythicChip, SquareChip} from "../../MythicComponents/MythicChip";
 import {
-    CredentialReferenceFieldDialog,
-    CredentialReferencePickerDialog,
+    CredentialReferenceSelectFieldDialog,
+    CredentialReferenceSelectCredentialDialog,
     formatCredentialReference,
-    getTaskReferenceCaretContext,
+    getTaskReferenceInOtherParameterText,
     LinkReferencePickerDialog,
     parseTaskReferences,
     replaceTextRange
 } from "./taskingReferences";
+import {getLinkCompletionContext, getLinkCompletionOptions, scanLinkReference, useLinkReferenceOptions} from "./taskingReferencesLink";
 import {SettingsOperatorAliasesDialog} from "../Settings/SettingsOperatorAliasesDialog";
 
 const GetLoadedCommandsSubscription = gql`
@@ -239,7 +240,6 @@ const TaskingContextChip = ({title, label, value, color, callbackColor}) => {
     return (
         <SquareChip
             aria-label={copyLabel}
-            customColor
             label={label !== "" ? `${label}: ${copyValue}` : copyValue}
             onClick={onCopyValue}
             style={{
@@ -429,7 +429,141 @@ const determineCommandGroupNamesForParameterPreview = (command, parsed) => {
     }
     return commandGroupOptions;
 }
+const parseToArgv = (str) => {
+    const res = [];
 
+    if(!str || typeof str !== 'string') return res;
+
+    let sQuoted = false;
+    let dQuoted = false;
+    let backslash = false;
+    let buffer = '';
+    let linkEnd = 0;
+
+    str.split('').forEach((value, i, s) => {
+        if(i < linkEnd){
+            return;
+        }
+        if(value === "@" && buffer === "" && !sQuoted && !dQuoted){
+            const link = scanLinkReference(str, i);
+            if(link){
+                linkEnd = link.end;
+                buffer = str.slice(i, linkEnd);
+                return;
+            }
+        }
+        //loop over every value in the string
+        //console.log(value);
+        if( (sQuoted || dQuoted) && value === "\\"){
+            if(!backslash){
+                backslash = true;
+                return;
+            } else {
+                backslash = false;
+                buffer += "\\"
+                return;
+            }
+
+        }
+        if(!sQuoted && !dQuoted){
+            //console.log("not sQuoted and not dQuoted");
+            if(value === `'`){
+                if(backslash){
+                    backslash = false;
+                    buffer += "'";
+                    return;
+                }
+                sQuoted = true;
+                buffer += value;
+                return;
+            }
+            else if(value === '"'){
+                if(backslash){
+                    backslash = false;
+                    buffer += '"';
+                    return;
+                }
+                dQuoted = true;
+                //console.log("double quoted now, skipping char: ", value);
+                buffer += value;
+                return;
+            }
+            else if([" ", "\t", "\r", "\n"].includes(value)){
+                if(backslash){
+                    backslash = false;
+                    //buffer += " ";
+                    buffer += "\\";
+                    //return;
+                }
+                if(buffer.length > 0){
+                    if(buffer[buffer.length-1] === buffer[0] && [`'`, `"`].includes(buffer[0])){
+                        //console.log("stripping off surrounding ' or \" for ", buffer)
+                        res.push(buffer.slice(1, -1))
+                    }else{
+                        //console.log("not stripping off for", buffer);
+                        res.push(buffer);
+                    }
+                    //console.log("pushed to buffer:", buffer);
+                }
+                buffer = '';
+                return;
+            }
+        }
+        if(sQuoted && value === `'`){
+            // if we're already inside of an explicit single quote and see another single quote, then we're not quoted anymore
+            if(backslash){
+                buffer += "'";
+                backslash = false;
+                return;
+            }
+            sQuoted = false;
+            if(buffer.length > 0 ){
+                buffer += value;
+            }else{
+                buffer += value + value;
+            }
+            return;
+        }
+        if(dQuoted && value === `"`){
+            if(backslash){
+                buffer += '"';
+                backslash = false;
+                return;
+            }
+            dQuoted = false;
+            if(buffer.length > 0){
+                buffer += value;
+            }else{
+                buffer += value + value;
+            }
+            return;
+        }
+        //console.log("adding to buffer: ", value);
+        if(backslash){
+            buffer += `\\${value}`;
+            backslash = false;
+        }else{
+            buffer += value;
+        }
+
+    });
+    if(backslash){
+        buffer += "\\"; // try to account for a trailing \
+    }
+    if(buffer.length > 0){
+        //console.log("pushed end buffer: ", buffer);
+        if(buffer[buffer.length-1] === buffer[0] && [`'`, `"`].includes(buffer[0])){
+            //console.log("stripping off surrounding ' or \" for ", buffer)
+            res.push(buffer.slice(1, -1))
+        }else{
+            //console.log("not stripping off for", buffer);
+            res.push(buffer);
+        }
+    }
+    if(dQuoted) throw new SyntaxError('unexpected end of string while looking for matching double quote');
+    if(sQuoted) throw new SyntaxError('unexpected end of string while looking for matching single quote');
+    return res;
+}
 export function CallbacksTabsTaskingInputPreMemo(props){
     const toastId = "tasking-toast-message";
     const theme = useTheme();
@@ -524,10 +658,12 @@ export function CallbacksTabsTaskingInputPreMemo(props){
     const commandOptionsCommandLine = React.useRef("");
     const commandOptionsTaskingLocation = React.useRef("parsed_cli");
     const genericAliasCompletionKey = React.useRef("");
+    const linkCompletion = React.useRef(null);
     const selectedTaskReferences = React.useRef([]);
     const [credentialPickerContext, setCredentialPickerContext] = React.useState(null);
     const [credentialFieldContext, setCredentialFieldContext] = React.useState(null);
     const [linkPickerContext, setLinkPickerContext] = React.useState(null);
+    const linkOptions = useLinkReferenceOptions(props.operation_id, props.callback_id, !/@link:/i.test(message));
     const [openAliasesDialog, setOpenAliasesDialog] = React.useState(false);
     const [openSelectCommandDialog, setOpenSelectCommandDialog] = React.useState(false);
     const me = useReactiveVar(meState);
@@ -542,18 +678,9 @@ export function CallbacksTabsTaskingInputPreMemo(props){
             alias.alias_type === "generic" &&
             (alias.payloadtype_id === null || alias.payloadtype?.name === props.payloadtype_name)
         ));
-        const orderedAliases = [...matchingAliases].sort((a, b) => {
-            const aScoped = a.payloadtype_id ? 0 : 1;
-            const bScoped = b.payloadtype_id ? 0 : 1;
-            return aScoped - bScoped || a.name.localeCompare(b.name);
+        return [...matchingAliases].sort((a, b) => {
+            return  a.name.localeCompare(b.name);
         });
-        const aliasesByName = {};
-        orderedAliases.forEach((alias) => {
-            if(!aliasesByName[alias.name]){
-                aliasesByName[alias.name] = alias;
-            }
-        });
-        return Object.values(aliasesByName).sort((a, b) => a.name.localeCompare(b.name));
     }, [payloadAliasData, props.payloadtype_name]);
     const useDisplayParamsForCLIHistoryUserSetting = React.useRef(GetMythicSetting({setting_name: "useDisplayParamsForCLIHistory", default_value: operatorSettingDefaults.useDisplayParamsForCLIHistory}));
     const hideTaskingContext = React.useRef(GetMythicSetting({setting_name: "hideTaskingContext", default_value: operatorSettingDefaults.hideTaskingContext}));
@@ -570,32 +697,33 @@ export function CallbacksTabsTaskingInputPreMemo(props){
             return (currentIndex + 1) % options.length;
         }
     }
-    const parseCommandAliasMessage = (value) => {
+    const parseMessageIntoCommandAndArgument = (value) => {
         const trimmed = value.trim();
         if(trimmed === ""){
-            return {isAlias: false, name: "", argument: ""};
+            return {name: "", argument: ""};
         }
         const [first = ""] = trimmed.split(/\s+/, 1);
         const name = first.toLowerCase();
         const argument = trimmed.length > first.length ? trimmed.slice(first.length).trim() : "";
-        return {isAlias: true, name, argument};
+        return {name, argument};
     };
     const getMatchingPayloadAliases = (value) => {
-        const parsedAlias = parseCommandAliasMessage(value);
-        if(!parsedAlias.isAlias){
-            return [];
-        }
+        const parsedAlias = parseMessageIntoCommandAndArgument(value);
         if(parsedAlias.name === ""){
-            return payloadAliasOptions.slice(0, 20);
+            return payloadAliasOptions;
         }
         const startsWith = payloadAliasOptions.filter((alias) => alias.name.startsWith(parsedAlias.name));
         const includes = payloadAliasOptions.filter((alias) => !alias.name.startsWith(parsedAlias.name) && alias.name.includes(parsedAlias.name));
-        return [...startsWith, ...includes].slice(0, 20);
+        return [...startsWith, ...includes];
     };
     const getGenericAliasCompletionContext = () => {
         const input = inputRef.current;
         const cursorPosition = typeof input?.selectionStart === "number" ? input.selectionStart : message.length;
         const selectionEnd = typeof input?.selectionEnd === "number" ? input.selectionEnd : cursorPosition;
+        const link = getLinkCompletionContext(message, cursorPosition);
+        if(link?.key === "filename" && link.prefix.startsWith('"')){
+            return undefined;
+        }
         const beforeCursor = message.slice(0, cursorPosition);
         const atIndex = beforeCursor.lastIndexOf("@");
         if(atIndex < 0){
@@ -614,7 +742,7 @@ export function CallbacksTabsTaskingInputPreMemo(props){
         const namePrefix = partial.toLowerCase();
         const startsWith = genericAliasOptions.filter((alias) => alias.name.startsWith(namePrefix));
         const includes = genericAliasOptions.filter((alias) => !alias.name.startsWith(namePrefix) && alias.name.includes(namePrefix));
-        const matches = [...startsWith, ...includes].slice(0, 20);
+        const matches = [...startsWith, ...includes];
         if(matches.length === 0){
             return undefined;
         }
@@ -650,31 +778,6 @@ export function CallbacksTabsTaskingInputPreMemo(props){
         updateMessageWithCursor(newMessage, completionContext.start + replacement.length);
         return true;
     }
-    const submitAliasCommandLine = (evt, commandLine=message) => {
-        if(evt){
-            evt.preventDefault();
-            evt.stopPropagation();
-        }
-        const parsedAlias = parseCommandAliasMessage(commandLine);
-        if(!parsedAlias.isAlias || parsedAlias.name === ""){
-            snackActions.warning("Unknown alias", snackMessageStyles);
-            return;
-        }
-        const matchingAlias = payloadAliasOptions.find((alias) => alias.name === parsedAlias.name);
-        if(!matchingAlias){
-            snackActions.warning("Unknown alias", snackMessageStyles);
-            return;
-        }
-        if(props.onSubmitAliasCommandLine){
-            props.onSubmitAliasCommandLine(commandLine.trim(), matchingAlias);
-            setMessage("");
-            setCommandPayloadType("");
-            taskOptionsIndex.current = -1;
-            reverseSearchIndex.current = -1;
-            setReverseSearching(false);
-            setUnmodifiedHistoryValue("parsed_cli");
-        }
-    };
     useSubscription(subscriptionCallbackTokens, {
         variables: {callback_id: props.callback_id}, fetchPolicy: "network-only",
         skip: props.active === false,
@@ -822,6 +925,7 @@ export function CallbacksTabsTaskingInputPreMemo(props){
         tabOptions.current = [];
         tabOptionsType.current = "param_name";
         tabOptionsIndex.current = 0;
+        linkCompletion.current = null;
         setMessage(event.target.value);
         if(event.target.value.length <= 1){
             setUnmodifiedHistoryValue("parsed_cli");
@@ -878,16 +982,13 @@ export function CallbacksTabsTaskingInputPreMemo(props){
     const addSelectedTaskReference = (referenceText) => {
         selectedTaskReferences.current = [...selectedTaskReferences.current, referenceText];
     }
-    const getSelectedTaskReferencesForCommandLine = (commandLine) => {
+    const getTaskReferenceSubmitOptions = (commandLine) => {
         const references = parseTaskReferences(commandLine || "").map((reference) => reference.raw);
-        if(references.length === 0 || selectedTaskReferences.current.length === 0){
-            return [];
-        }
         const selectedCounts = selectedTaskReferences.current.reduce((previous, reference) => {
             previous[reference] = (previous[reference] || 0) + 1;
             return previous;
         }, {});
-        return references.reduce((previous, reference) => {
+        const selectedReferences = references.reduce((previous, reference) => {
             const count = selectedCounts[reference] || 0;
             if(count <= 0){
                 return previous;
@@ -895,10 +996,7 @@ export function CallbacksTabsTaskingInputPreMemo(props){
             selectedCounts[reference] = count - 1;
             return [...previous, reference];
         }, []);
-    }
-    const getTaskReferenceSubmitOptions = (commandLine) => {
-        const selectedReferences = getSelectedTaskReferencesForCommandLine(commandLine);
-        return selectedReferences.length > 0 ? {selected_task_references: selectedReferences} : {};
+        return {selected_task_references: selectedReferences};
     }
     const clearSelectedTaskReferences = () => {
         selectedTaskReferences.current = [];
@@ -907,7 +1005,8 @@ export function CallbacksTabsTaskingInputPreMemo(props){
         if(!message.includes(" ")){
             return undefined;
         }
-        const matchingCommands = loadedOptions.current.filter((option) => option.cmd === message.split(" ")[0]);
+        const commandName = message.split(" ")[0];
+        const matchingCommands = loadedOptions.current.filter((option) => option.cmd === commandName);
         if(matchingCommands.length === 0){
             return undefined;
         }
@@ -916,7 +1015,7 @@ export function CallbacksTabsTaskingInputPreMemo(props){
         }
         return matchingCommands.find((option) => option?.payloadtype?.name === props.payloadtype_name) || matchingCommands[0];
     }
-    const getCredentialJsonCompletionContext = () => {
+    const getReferenceCompletionContext = () => {
         const input = inputRef.current;
         const cursorPosition = typeof input?.selectionStart === "number" ? input.selectionStart : message.length;
         const command = getCurrentCommandForReferenceCompletion();
@@ -928,69 +1027,114 @@ export function CallbacksTabsTaskingInputPreMemo(props){
             return undefined;
         }
         const [lastSuppliedParameter, lastSuppliedParameterHasValue] = getLastSuppliedArgument(command, message, parsed);
-        if(lastSuppliedParameter?.parameter_type !== "CredentialJson"){
-            return undefined;
+        if(lastSuppliedParameter?.parameter_type === "CredentialJson"){
+            const lastValue = String(lastSuppliedParameterHasValue || "");
+            if(lastValue !== "" && !lastValue.startsWith("@cred:")){
+                return undefined;
+            }
+            const credentialContext = {
+                mode: "credential-json",
+                start: lastValue.startsWith("@cred:") ? cursorPosition - lastValue.length : cursorPosition,
+                end: cursorPosition,
+                credentialTypes: lastSuppliedParameter.limit_credentials_by_type || [],
+            };
+            setCredentialPickerContext(credentialContext);
+            return credentialContext;
         }
-        const lastValue = String(lastSuppliedParameterHasValue || "");
-        if(lastValue !== "" && !lastValue.startsWith("@cred:")){
-            return undefined;
+        if(["AgentConnect", "LinkInfo"].includes(lastSuppliedParameter?.parameter_type)){
+            const lastValue = String(lastSuppliedParameterHasValue || "");
+            if(lastValue !== "" && !lastValue.startsWith("@link:")){
+                return undefined;
+            }
+            const linkContext = {
+                parameterType: lastSuppliedParameter.parameter_type,
+                start: lastValue.startsWith("@link:") ? cursorPosition - lastValue.length : cursorPosition,
+                end: cursorPosition,
+                defaultHost: callbackContext.host || "",
+            };
+            setLinkPickerContext(linkContext);
+            return linkContext;
         }
-        return {
-            mode: "credential-json",
-            start: lastValue.startsWith("@cred:") ? cursorPosition - lastValue.length : cursorPosition,
-            end: cursorPosition,
-            credentialTypes: lastSuppliedParameter.limit_credentials_by_type || [],
-        };
-    }
-    const getLinkReferenceCompletionContext = () => {
-        const input = inputRef.current;
-        const cursorPosition = typeof input?.selectionStart === "number" ? input.selectionStart : message.length;
-        const command = getCurrentCommandForReferenceCompletion();
-        if(!command){
-            return undefined;
-        }
-        const parsed = parseCommandLine(message, command, false);
-        if(parsed === undefined){
-            return undefined;
-        }
-        const [lastSuppliedParameter, lastSuppliedParameterHasValue] = getLastSuppliedArgument(command, message, parsed);
-        if(!["AgentConnect", "LinkInfo"].includes(lastSuppliedParameter?.parameter_type)){
-            return undefined;
-        }
-        const lastValue = String(lastSuppliedParameterHasValue || "");
-        if(lastValue !== "" && !lastValue.startsWith("@link:")){
-            return undefined;
-        }
-        return {
-            parameterType: lastSuppliedParameter.parameter_type,
-            start: lastValue.startsWith("@link:") ? cursorPosition - lastValue.length : cursorPosition,
-            end: cursorPosition,
-            defaultHost: callbackContext.host || "",
-        };
+        return undefined;
     }
     const openTaskReferenceHelper = () => {
         const input = inputRef.current;
         const cursorPosition = typeof input?.selectionStart === "number" ? input.selectionStart : message.length;
-        const linkReferenceContext = getLinkReferenceCompletionContext();
-        if(linkReferenceContext){
-            setLinkPickerContext(linkReferenceContext);
+        const referenceContext = getReferenceCompletionContext();
+        if(referenceContext){
             return true;
         }
-        const credentialJsonContext = getCredentialJsonCompletionContext();
-        if(credentialJsonContext){
-            setCredentialPickerContext(credentialJsonContext);
+        const currentCursorContext = getTaskReferenceInOtherParameterText(message, cursorPosition);
+        if(currentCursorContext?.type === "credential-field"){
+            setCredentialFieldContext(currentCursorContext);
             return true;
         }
-        const caretContext = getTaskReferenceCaretContext(message, cursorPosition);
-        if(caretContext?.type === "credential-field"){
-            setCredentialFieldContext(caretContext);
-            return true;
-        }
-        if(caretContext?.type === "credential-selector"){
-            setCredentialPickerContext({...caretContext, mode: "fielded"});
+        if(currentCursorContext?.type === "credential-selector"){
+            setCredentialPickerContext({...currentCursorContext, mode: "fielded"});
             return true;
         }
         return false;
+    }
+    const completeLinkReference = (event) => {
+        const input = inputRef.current;
+        const cursor = input?.selectionStart ?? message.length;
+        const context = getLinkCompletionContext(message, cursor);
+        if(!context){
+            return false;
+        }
+        const command = getCurrentCommandForReferenceCompletion();
+        if(!command){
+            return false;
+        }
+        const parsed = parseCommandLine(message.slice(command.cmd.length, cursor).trimStart(), command, false);
+        const metadata = getCLIParseMetadata(parsed);
+        if(!metadata){
+            return false;
+        }
+        let parameter = metadata.lastProcessedParameter;
+        const positional = metadata.positionals.at(-1);
+        if(positional && positional.index > metadata.lastProcessedValueIndex){
+            const groups = determineCommandGroupName(command, parsed);
+            if(!groups?.length){
+                return false;
+            }
+            parsed._.unshift(command);
+            const mapped = getCLIParseMetadata(fillOutPositionalArguments(command, parsed, groups.sort()));
+            parameter = mapped?.lastProcessedValueIndex === positional.index ? mapped.lastProcessedParameter : undefined;
+        }
+        if(!["AgentConnect", "LinkInfo"].includes(parameter?.parameter_type)){
+            return false;
+        }
+        const selectionEnd = input?.selectionEnd ?? cursor;
+        if(selectionEnd > context.end){
+            return true;
+        }
+        const previous = linkCompletion.current;
+        const continuing = previous?.message === message && previous.cursor === cursor &&
+            cursor === selectionEnd && previous.callbackID === props.callback_id &&
+            previous.operationID === props.operation_id;
+        const options = continuing ? previous.options : getLinkCompletionOptions(context, parameter.parameter_type, linkOptions);
+        if(options.length === 0){
+            return true;
+        }
+        const index = continuing
+            ? forwardOrBackwardTabIndex(event, previous.index, options)
+            : event.shiftKey ? options.length - 1 : 0;
+        const start = continuing ? previous.start : context.start;
+        const end = continuing ? cursor : context.end;
+        const replacement = options[index];
+        const nextMessage = replaceTextRange(message, start, end, replacement);
+        const nextCursor = start + replacement.length;
+        linkCompletion.current = {
+            message: nextMessage, cursor: nextCursor, start, options, index,
+            callbackID: props.callback_id, operationID: props.operation_id,
+        };
+        if(nextMessage === message){
+            input?.setSelectionRange(nextCursor, nextCursor);
+        }else{
+            updateMessageWithCursor(nextMessage, nextCursor);
+        }
+        return true;
     }
     const onSelectLinkReference = (referenceText) => {
         if(!linkPickerContext){
@@ -1058,6 +1202,9 @@ export function CallbacksTabsTaskingInputPreMemo(props){
             event.preventDefault();
             setUnmodifiedHistoryValue("parsed_cli");
             if(completeGenericAliasReference(event)){
+                return;
+            }
+            if(event.key === "Tab" && completeLinkReference(event)){
                 return;
             }
             if(openTaskReferenceHelper()){
@@ -1404,129 +1551,6 @@ export function CallbacksTabsTaskingInputPreMemo(props){
             setCommandPayloadType("");
         }
     }
-    const parseToArgv = (str) => {
-        const res = [];
-
-        if(!str || typeof str !== 'string') return res;
-
-        let sQuoted = false;
-        let dQuoted = false;
-        let backslash = false;
-        let buffer = '';
-
-        str.split('').forEach((value, i, s) => {
-            //loop over every value in the string
-            //console.log(value);
-            if( (sQuoted || dQuoted) && value === "\\"){
-                if(!backslash){
-                    backslash = true;
-                    return;
-                } else {
-                    backslash = false;
-                    buffer += "\\"
-                    return;
-                }
-                
-            }
-            if(!sQuoted && !dQuoted){
-                //console.log("not sQuoted and not dQuoted");
-                if(value === `'`){
-                    if(backslash){
-                        backslash = false;
-                        buffer += "'";
-                        return;
-                    }
-                    sQuoted = true;
-                    buffer += value;
-                    return;
-                }
-                else if(value === '"'){
-                    if(backslash){
-                        backslash = false;
-                        buffer += '"';
-                        return;
-                    }
-                    dQuoted = true;
-                    //console.log("double quoted now, skipping char: ", value);
-                    buffer += value;
-                    return;
-                }
-                else if([" ", "\t", "\r", "\n"].includes(value)){
-                    if(backslash){
-                        backslash = false;
-                        //buffer += " ";
-                        buffer += "\\";
-                        //return;
-                    }
-                    if(buffer.length > 0){
-                        if(buffer[buffer.length-1] === buffer[0] && [`'`, `"`].includes(buffer[0])){
-                            //console.log("stripping off surrounding ' or \" for ", buffer)
-                            res.push(buffer.slice(1, -1))
-                        }else{
-                            //console.log("not stripping off for", buffer);
-                            res.push(buffer);
-                        }
-                        //console.log("pushed to buffer:", buffer);
-                    }
-                    buffer = '';
-                    return;
-                }
-            }
-            if(sQuoted && value === `'`){
-                // if we're already inside of an explicit single quote and see another single quote, then we're not quoted anymore
-                if(backslash){
-                    buffer += "'";
-                    backslash = false;
-                    return;
-                }
-                sQuoted = false;
-                if(buffer.length > 0 ){
-                    buffer += value;
-                }else{
-                    buffer += value + value;
-                }
-                return;
-            }
-            if(dQuoted && value === `"`){
-                if(backslash){
-                    buffer += '"';
-                    backslash = false;
-                    return;
-                }
-                dQuoted = false;
-                if(buffer.length > 0){
-                    buffer += value;
-                }else{
-                    buffer += value + value;
-                }
-                return;
-            }
-            //console.log("adding to buffer: ", value);
-            if(backslash){
-                buffer += `\\${value}`;
-                backslash = false;
-            }else{
-                buffer += value;
-            }
-            
-        });
-        if(backslash){
-            buffer += "\\"; // try to account for a trailing \
-        }
-        if(buffer.length > 0){
-            //console.log("pushed end buffer: ", buffer);
-            if(buffer[buffer.length-1] === buffer[0] && [`'`, `"`].includes(buffer[0])){
-                //console.log("stripping off surrounding ' or \" for ", buffer)
-                res.push(buffer.slice(1, -1))
-            }else{
-                //console.log("not stripping off for", buffer);
-                res.push(buffer);
-            }
-        }
-        if(dQuoted) throw new SyntaxError('unexpected end of string while looking for matching double quote');
-        if(sQuoted) throw new SyntaxError('unexpected end of string while looking for matching single quote');
-        return res;
-    }
     const cliParseMetadataKey = "__mythic_cli_parse_metadata";
     const setCLIParseMetadata = (parsed, metadata) => {
         Object.defineProperty(parsed, cliParseMetadataKey, {
@@ -1831,11 +1855,8 @@ export function CallbacksTabsTaskingInputPreMemo(props){
         }
         
         try{
-            let new_command_line = command_line;//.replaceAll("\\", "\\\\");
-            //console.log("new_command_line", new_command_line);
-            const argv = parseToArgv(new_command_line);
-            const yargs_parsed = parseArgvToDict(argv, cmd);
-            return yargs_parsed;
+            const argv = parseToArgv(command_line);
+            return parseArgvToDict(argv, cmd);
         }catch(error){
             if(showAlert){
                 snackActions.warning("Failed to parse command line: " + error, snackMessageStyles);
@@ -2129,7 +2150,8 @@ export function CallbacksTabsTaskingInputPreMemo(props){
         if(cmdGroupName === undefined){
             snackActions.warning("Two or more of the specified parameters can't be used together", snackMessageStyles);
             return;
-        }else if(cmdGroupName.length > 1){
+        }
+        if(cmdGroupName.length > 1){
             if(Boolean(commandOptionsForcePopup.current)){
                 props.onSubmitCommandLine(commandLine, cmd, parsedWithPositionalParameters, Boolean(commandOptionsForcePopup.current), cmdGroupName, taskingLocation, getTaskReferenceSubmitOptions(commandLine));
             }else{
@@ -2167,12 +2189,20 @@ export function CallbacksTabsTaskingInputPreMemo(props){
         evt.stopPropagation();
         if (props.submitDisabled) return;
         //console.log("onSubmitCommandLine", evt, message);
-        let splitMessage = commandLine.trim().split(" ");
-        let cmd = loadedOptions.current.filter( l => l.cmd === splitMessage[0]);
+        let splitMessage = parseMessageIntoCommandAndArgument(commandLine);
+        let cmd = loadedOptions.current.filter( l => l.cmd === splitMessage.name);
         if(cmd === undefined || cmd.length === 0){
-            const matchingAlias = payloadAliasOptions.find((alias) => alias.name === splitMessage[0]?.toLowerCase());
+            const matchingAlias = payloadAliasOptions.find((alias) => alias.name === splitMessage.name?.toLowerCase());
             if(matchingAlias){
-                submitAliasCommandLine(evt, commandLine);
+                if(props.onSubmitAliasCommandLine){
+                    props.onSubmitAliasCommandLine(commandLine.trim(), matchingAlias);
+                    setMessage("");
+                    setCommandPayloadType("");
+                    taskOptionsIndex.current = -1;
+                    reverseSearchIndex.current = -1;
+                    setReverseSearching(false);
+                    setUnmodifiedHistoryValue("parsed_cli");
+                }
                 return;
             }
             snackActions.warning("Unknown (or not loaded) command", snackMessageStyles);
@@ -2639,7 +2669,7 @@ export function CallbacksTabsTaskingInputPreMemo(props){
             {credentialPickerContext &&
                 <MythicDialog fullWidth={true} maxWidth="lg" open={credentialPickerContext}
                               onClose={() => setCredentialPickerContext(null)}
-                              innerDialog={<CredentialReferencePickerDialog
+                              innerDialog={<CredentialReferenceSelectCredentialDialog
                                   operation_id={props.operation_id}
                                   credentialTypes={credentialPickerContext.credentialTypes || []}
                                   onClose={() => setCredentialPickerContext(null)}
@@ -2650,7 +2680,7 @@ export function CallbacksTabsTaskingInputPreMemo(props){
             {credentialFieldContext &&
                 <MythicDialog fullWidth={true} maxWidth="sm" open={credentialFieldContext}
                               onClose={() => setCredentialFieldContext(null)}
-                              innerDialog={<CredentialReferenceFieldDialog
+                              innerDialog={<CredentialReferenceSelectFieldDialog
                                   credentialID={credentialFieldContext.credentialID}
                                   partialField={credentialFieldContext.partialField}
                                   onClose={() => setCredentialFieldContext(null)}

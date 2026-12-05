@@ -20,17 +20,11 @@ const credentialReferenceFieldSet = new Set(credentialReferenceFields);
 
 export const isCredentialReference = (reference) => reference?.keyword?.toLowerCase() === credentialReferenceKeyword;
 
-const isValidCredentialSelector = (selector) => {
-    const id = Number(selector);
-    return /^\d+$/.test(selector) && Number.isSafeInteger(id) && id > 0;
-}
-
-const isValidCredentialField = (field) => field === "" || credentialReferenceFieldSet.has(field);
-
-const credentialReferenceFromMatch = (match) => {
+const getCredentialReferenceFromMatch = (match) => {
     const selector = match[1];
+    const id = Number(selector);
     const field = (match[2] || "").toLowerCase();
-    if(!isValidCredentialSelector(selector) || !isValidCredentialField(field)){
+    if(!(/^\d+$/.test(selector) && Number.isSafeInteger(id) && id > 0) || (field !== "" && !credentialReferenceFieldSet.has(field))){
         return undefined;
     }
     return {
@@ -45,7 +39,7 @@ const credentialReferenceFromMatch = (match) => {
 export const parseCredentialReferences = (value) => {
     const references = [];
     for(const match of String(value || "").matchAll(credentialReferenceRegex)){
-        const reference = credentialReferenceFromMatch(match);
+        const reference = getCredentialReferenceFromMatch(match);
         if(reference){
             references.push(reference);
         }
@@ -55,7 +49,7 @@ export const parseCredentialReferences = (value) => {
 
 export const parseExactCredentialReference = (value) => {
     const match = String(value || "").trim().match(exactCredentialReferenceRegex);
-    return match ? credentialReferenceFromMatch(match) : undefined;
+    return match ? getCredentialReferenceFromMatch(match) : undefined;
 }
 
 export const formatCredentialReference = (credentialID, field) => {
@@ -119,8 +113,6 @@ export const getCredentialReferenceFieldValue = (credential, field) => {
             return `${getCredentialDisplayLabel(credential)} #${credential.id}`;
         case "credential":
             return formatCredentialReferenceFieldValue(credential.credential_text);
-        case "id":
-            return formatCredentialReferenceFieldValue(credential.id);
         default:
             return formatCredentialReferenceFieldValue(credential[field]);
     }
@@ -159,7 +151,7 @@ export const getCredentialTaskReferenceReviewValue = (reference, credential) => 
     return getCredentialReferenceFieldValue(credential, reference.field);
 }
 
-export const getCredentialTaskReferenceCaretContext = (text, cursorPosition) => {
+export const getCredentialTaskReferenceInOtherParameterText = (text, cursorPosition) => {
     const beforeCursor = String(text || "").slice(0, cursorPosition);
     const fieldMatch = beforeCursor.match(/@cred:(\d+)\.([A-Za-z0-9_-]*)$/);
     if(fieldMatch){
@@ -238,34 +230,11 @@ export const uniqueCredentialReferenceIDs = (references) => {
     return Array.from(ids);
 }
 
-const getCredentialReferenceByIdResult = (data) => data?.credential?.[0];
-
 export const getUnavailableCredentialReferences = (references, credentialsByID) => {
     return references.filter((reference) => isCredentialReference(reference) && !credentialsByID[Number(reference.selector)]);
 }
 
-const getCredentialReferenceSearchWhere = ({operation_id, search, credentialTypes}) => {
-    const andConditions = [
-        {deleted: {_eq: false}},
-        {operation_id: {_eq: operation_id}},
-        {
-            _or: [
-                {account: {_ilike: search}},
-                {realm: {_ilike: search}},
-                {comment: {_ilike: search}},
-                {custom_display: {_ilike: search}},
-                {type: {_ilike: search}},
-                {credential_text: {_ilike: search}},
-            ],
-        },
-    ];
-    if(Array.isArray(credentialTypes) && credentialTypes.length > 0){
-        andConditions.push({type: {_in: credentialTypes}});
-    }
-    return {_and: andConditions};
-}
-
-export function CredentialReferencePickerDialog({operation_id, credentialTypes, onClose, onSelect}) {
+export function CredentialReferenceSelectCredentialDialog({operation_id, credentialTypes, onClose, onSelect}) {
     const [search, setSearch] = React.useState("");
     const [selectedCredential, setSelectedCredential] = React.useState(null);
     const [createCredentialDialogOpen, setCreateCredentialDialogOpen] = React.useState(false);
@@ -278,7 +247,7 @@ export function CredentialReferencePickerDialog({operation_id, credentialTypes, 
     const [getCreatedCredential] = useLazyQuery(credentialReferenceByIdQuery, {
         fetchPolicy: "no-cache",
         onCompleted: (data) => {
-            const credential = getCredentialReferenceByIdResult(data);
+            const credential = data?.credential?.[0]
             if(credential){
                 setSelectedCredential(credential);
                 onSelect(credential);
@@ -311,13 +280,27 @@ export function CredentialReferencePickerDialog({operation_id, credentialTypes, 
         if(!operation_id){
             return;
         }
+        const searchField = `%${search}%`;
+        const andConditions = [
+            {deleted: {_eq: false}},
+            {operation_id: {_eq: operation_id}},
+            {
+                _or: [
+                    {account: {_ilike: searchField}},
+                    {realm: {_ilike: searchField}},
+                    {comment: {_ilike: searchField}},
+                    {custom_display: {_ilike: searchField}},
+                    {type: {_ilike: searchField}},
+                    {credential_text: {_ilike: searchField}},
+                ],
+            },
+        ];
+        if(Array.isArray(credentialTypes) && credentialTypes.length > 0){
+            andConditions.push({type: {_in: credentialTypes}});
+        }
         searchCredentials({
             variables: {
-                where: getCredentialReferenceSearchWhere({
-                    operation_id,
-                    search: `%${search}%`,
-                    credentialTypes,
-                }),
+                where: {_and: andConditions}
             },
         });
     }, [operation_id, search, credentialTypeKey, credentialTypes, searchCredentials]);
@@ -352,7 +335,7 @@ export function CredentialReferencePickerDialog({operation_id, credentialTypes, 
                 Select Credential
                 <MythicActionButton
                     variant="outlined"
-                    colorMode="always"
+                    colorMode="hover"
                     tone="success"
                     style={{float: "right"}}
                     disabled={createCredentialLoading}
@@ -373,9 +356,8 @@ export function CredentialReferencePickerDialog({operation_id, credentialTypes, 
                         onChange={(event) => setSearch(event.target.value)}
                         placeholder="Search credentials"
                     />
-                    <MythicChip size="small" variant="outlined" label={loading ? "Loading" : `${credentials.length} shown`} />
                     {Array.isArray(credentialTypes) && credentialTypes.length > 0 &&
-                        <MythicChip size="small" variant="outlined" label={credentialTypes.join(", ")} />
+                        credentialTypes.map( c => <MythicChip size="small" variant="outlined" label={c} key={c} />)
                     }
                 </Box>
                 <Box className="mythic-reference-picker-body overflow-hidden rounded border">
@@ -411,12 +393,12 @@ export function CredentialReferencePickerDialog({operation_id, credentialTypes, 
     )
 }
 
-export function CredentialReferenceFieldDialog({credentialID, partialField="", allowBareReference=false, onClose, onSelect}) {
+export function CredentialReferenceSelectFieldDialog({credentialID, partialField="", allowBareReference=false, onClose, onSelect}) {
     const [getCredential, {data, loading}] = useLazyQuery(credentialReferenceByIdQuery, {
         fetchPolicy: "cache-first",
         onError: (data) => console.log(data),
     });
-    const credential = getCredentialReferenceByIdResult(data);
+    const credential =  data?.credential?.[0];
     const credentialUnavailable = !loading && !credential;
     const normalizedPartial = String(partialField || "").toLowerCase();
     const fieldOptions = getCredentialReferenceFieldOptions(allowBareReference);
@@ -478,7 +460,7 @@ export function CredentialReferenceFieldDialog({credentialID, partialField="", a
     )
 }
 
-export function CredentialReferenceToken({reference, credential}) {
+export function CredentialReferenceTokenDisplay({reference, credential}) {
     const [open, setOpen] = React.useState(false);
     const label = credential ? getCredentialDisplayLabel(credential, reference.field) : reference.raw;
     const onClickReference = (e) => {

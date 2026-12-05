@@ -4,7 +4,8 @@ import DialogTitle from '@mui/material/DialogTitle';
 import Typography from '@mui/material/Typography';
 import Box from '@mui/material/Box';
 import {TaskParametersDialogRow} from './TaskParametersDialogRow';
-import {buildLinkInfoValue} from './linkInfoUtils';
+import {buildAgentConnectValue, buildLinkInfoValue, getPreferredLinkEdges} from './linkInfoUtils';
+import {formatLinkCallbackReference, formatLinkPayloadReference, getLinkProfileChoices} from './taskingReferencesLink';
 import {gql, useLazyQuery, useMutation, useQuery} from '@apollo/client';
 import FormControl from '@mui/material/FormControl';
 import TextField from '@mui/material/TextField';
@@ -19,6 +20,19 @@ import SegmentIcon from '@mui/icons-material/Segment';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import {MythicDialogButton, MythicDialogFooter} from "../../MythicComponents/MythicDialogLayout";
 import {SquareChip} from "../../MythicComponents/MythicChip";
+
+const agentConnectProfileOptions = (associations, instances) =>
+    getLinkProfileChoices(associations).map(profile => ({
+        name: profile.name,
+        parameters: instances.filter(instance => instance.c2profile.id === profile.id).map(instance => ({
+            name: instance.c2profileparameter.name,
+            value: instance.c2profileparameter.crypto_type ? {
+                crypto_type: instance.value,
+                enc_key: instance.enc_key_base64,
+                dec_key: instance.dec_key_base64,
+            } : instance.value,
+        })),
+    }));
 
 //if we need to get all the loaded commands for the callback and filter, use this
 const GetLoadedCommandsQuery = gql`
@@ -46,17 +60,21 @@ query getAllCommandsQuery($payload_type_id: Int!){
 //if we need to get all the possible edges for the callback, use this
 const getAllEdgesQuery = gql`
 query getAllEdgesQuery($callback_id: Int!){
-    callbackgraphedge(where: {_or: [{source_id:{_eq: $callback_id}}, {destination_id: {_eq: $callback_id}}]}) {
+    callbackgraphedge(where: {c2profile: {is_p2p: {_eq: true}, deleted: {_eq: false}}, _or: [{source_id:{_eq: $callback_id}}, {destination_id: {_eq: $callback_id}}]}) {
         id
         c2profile {
           id
           name
+          is_p2p
         }
         destination{
             agent_callback_id
             host
             id
             display_id
+            callbackc2profiles(where: {c2profile: {is_p2p: {_eq: true}, deleted: {_eq: false}}}) {
+                c2profile { id name }
+            }
             payload {
               id
               uuid
@@ -79,6 +97,9 @@ query getAllEdgesQuery($callback_id: Int!){
             host
             id
             display_id
+            callbackc2profiles(where: {c2profile: {is_p2p: {_eq: true}, deleted: {_eq: false}}}) {
+                c2profile { id name }
+            }
             payload {
               uuid
               id
@@ -139,7 +160,7 @@ query getAllPayloadsQuery($operation_id: Int!){
 // get all payloads on hosts
 const getAllPayloadsOnHostsQuery = gql`
 query getAllPayloadsOnHostsQuery($operation_id: Int!){
-    payloadonhost(where: {deleted: {_eq: false}, operation_id: {_eq: $operation_id}, payload: {c2profileparametersinstances: {c2profile: {is_p2p: {_eq: true}}}}}, order_by: {id: desc}) {
+    payloadonhost(where: {deleted: {_eq: false}, operation_id: {_eq: $operation_id}, payload: {deleted: {_eq: false}, build_phase: {_eq: "success"}, payloadc2profiles: {c2profile: {is_p2p: {_eq: true}, deleted: {_eq: false}}}}}, order_by: {id: desc}) {
         host
         id
         payload {
@@ -152,6 +173,9 @@ query getAllPayloadsOnHostsQuery($operation_id: Int!){
                 id
             }
             uuid
+            payloadc2profiles(where: {c2profile: {is_p2p: {_eq: true}, deleted: {_eq: false}}}) {
+                c2profile { id name }
+            }
             c2profileparametersinstances(where: {c2profile: {is_p2p: {_eq: true}}}) {
                 c2profile {
                     name
@@ -169,7 +193,7 @@ query getAllPayloadsOnHostsQuery($operation_id: Int!){
             }
         }
     }
-    callback(where: {active: {_eq: true}, operation_id: {_eq: $operation_id}, c2profileparametersinstances: {c2profile: {is_p2p: {_eq: true}}}}){
+    callback(where: {active: {_eq: true}, operation_id: {_eq: $operation_id}, callbackc2profiles: {c2profile: {is_p2p: {_eq: true}, deleted: {_eq: false}}}}){
         agent_callback_id
         host
         id
@@ -185,6 +209,9 @@ query getAllPayloadsOnHostsQuery($operation_id: Int!){
                 id
             }
             uuid
+        }
+        callbackc2profiles(where: {c2profile: {is_p2p: {_eq: true}, deleted: {_eq: false}}}) {
+            c2profile { id name }
         }
         c2profileparametersinstances(where: {c2profile: {is_p2p: {_eq: true}}}) {
             c2profile {
@@ -419,19 +446,8 @@ export function TaskParametersDialog(props) {
             props.command.parsedParameters = {};
         }
         const getLinkInfoFromAgentConnect = (choices) => {
-            if(choices.length > 0){
-                const c2profileparameters = choices[0]["payloads"][0]["c2info"][0].parameters.reduce( (prev, opt) => {
-                    return {...prev, [opt.name]: opt.value}
-                }, {});
-                let agentConnectValue = {host: choices[0]["host"], agent_uuid: choices[0]["payloads"][0].uuid,
-                c2_profile: {name: choices[0]["payloads"][0]["c2info"][0].name, parameters: c2profileparameters}};
-                if(choices[0]["payloads"][0].type === "callback"){
-                    agentConnectValue["callback_uuid"] = props.choices[0]["payloads"][0]["agent_callback_id"];
-                }
-                return agentConnectValue;
-            }else{
-                return {};
-            }
+            const payload = choices[0]?.payloads[0];
+            return payload ? buildAgentConnectValue(choices[0].host, payload, payload.c2info[0]) : {};
         };
         if(rawParameters && (!requiredPieces["loaded"] || loadedCommandsLoading) &&
                        (!requiredPieces["all"] || allCommandsLoading) &&
@@ -628,20 +644,7 @@ export function TaskParametersDialog(props) {
                             const updates = prevn.map( (host) => {
                                 if(host.host === entry.host){
                                     found = true;
-                                    const c2info = entry.c2profileparametersinstances.reduce( (prevn, cur) => {
-                                    const val = !cur.c2profileparameter.crypto_type ? cur.value : {crypto_type: cur.value, enc_key: cur.enc_key_base64, dec_key: cur.dec_key_base64};
-                                        if(cur.c2profile.name in prevn){
-                                            //we just want to add a new entry to the c2profile.name list
-                                            
-                                            return {...prevn, [cur.c2profile.name]: [...prevn[cur.c2profile.name], { name: cur.c2profileparameter.name, value:  val } ] }
-                                    }else{
-                                        return {...prevn, [cur.c2profile.name]: [ { name: cur.c2profileparameter.name, value: val } ] }
-                                        }
-                                    }, {});
-                                    let c2array = [];
-                                    for( const [key, value] of Object.entries(c2info)){
-                                        c2array.push({name: key, parameters: value});
-                                    }
+                                    const c2array = agentConnectProfileOptions(entry.callbackc2profiles, entry.c2profileparametersinstances);
                                     const payloadInfo = {...entry.registered_payload, c2info: c2array, display: "Callback " + entry.display_id + " - " + entry.description, ...entry, type: "callback", payloadOnHostID:null};
                                     return {...host, payloads: [...host.payloads, payloadInfo]}
                                 }else{
@@ -649,20 +652,7 @@ export function TaskParametersDialog(props) {
                                 }
                             });
                             if(!found){
-                                const c2info = entry.c2profileparametersinstances.reduce( (prevn, cur) => {
-                                const val = !cur.c2profileparameter.crypto_type ? cur.value : {crypto_type: cur.value, enc_key: cur.enc_key_base64, dec_key: cur.dec_key_base64};
-                                    if(cur.c2profile.name in prevn){
-                                        //we just want to add a new entry to the c2profile.name list
-                                            
-                                        return {...prevn, [cur.c2profile.name]: [...prevn[cur.c2profile.name], { name: cur.c2profileparameter.name, value:  val } ] }
-                                    }else{
-                                        return {...prevn, [cur.c2profile.name]: [ { name: cur.c2profileparameter.name, value: val } ] }
-                                    }
-                                }, {});
-                                let c2array = [];
-                                for( const [key, value] of Object.entries(c2info)){
-                                    c2array.push({name: key, parameters: value});
-                                }
+                                const c2array = agentConnectProfileOptions(entry.callbackc2profiles, entry.c2profileparametersinstances);
                                 const payloadInfo = {...entry.registered_payload, c2info: c2array, display: "Callback " + entry.display_id + " - " + entry.description, ...entry, type: "callback", payloadOnHostID:null};
                                 return [...prevn, {host: entry.host, payloads: [payloadInfo] } ]
                             }else{
@@ -683,20 +673,7 @@ export function TaskParametersDialog(props) {
                                     });
                                     if(duplicated_payload){return host}
                                     // what was fetched doesn't exist in the current list
-                                    const c2info = entry.payload.c2profileparametersinstances.reduce( (prevn, cur) => {
-                                        const val = !cur.c2profileparameter.crypto_type ? cur.value : {crypto_type: cur.value, enc_key: cur.enc_key_base64, dec_key: cur.dec_key_base64};
-                                            if(cur.c2profile.name in prevn){
-                                                //we just want to add a new entry to the c2profile.name list
-
-                                                return {...prevn, [cur.c2profile.name]: [...prevn[cur.c2profile.name], { name: cur.c2profileparameter.name, value:  val } ] }
-                                        }else{
-                                            return {...prevn, [cur.c2profile.name]: [ { name: cur.c2profileparameter.name, value: val } ] }
-                                            }
-                                        }, {});
-                                    let c2array = [];
-                                    for( const [key, value] of Object.entries(c2info)){
-                                        c2array.push({name: key, parameters: value});
-                                    }
+                                    const c2array = agentConnectProfileOptions(entry.payload.payloadc2profiles, entry.payload.c2profileparametersinstances);
                                     const payloadInfo = {...entry.payload, c2info: c2array,
                                         display: b64DecodeUnicode(entry.payload.filemetum.filename_text) + " - " + entry.payload.description,
                                         type: "payload", payloadOnHostID:entry.id, filemetum: {filename_text: b64DecodeUnicode(entry.payload.filemetum.filename_text)}
@@ -715,20 +692,7 @@ export function TaskParametersDialog(props) {
                             });
                             if(!found){
                                 // did even find the host, so add a new host entry
-                                const c2info = entry.payload.c2profileparametersinstances.reduce( (prevn, cur) => {
-                                    const val = !cur.c2profileparameter.crypto_type ? cur.value : {crypto_type: cur.value, enc_key: cur.enc_key_base64, dec_key: cur.dec_key_base64};
-                                    if(cur.c2profile.name in prevn){
-                                        //we just want to add a new entry to the c2profile.name list
-                                        
-                                        return {...prevn, [cur.c2profile.name]: [...prevn[cur.c2profile.name], { name: cur.c2profileparameter.name, value:  val } ] }
-                                    }else{
-                                        return {...prevn, [cur.c2profile.name]: [ { name: cur.c2profileparameter.name, value: val } ] }
-                                    }
-                                }, {});
-                                let c2array = [];
-                                for( const [key, value] of Object.entries(c2info)){
-                                    c2array.push({name: key, parameters: value});
-                                }
+                                const c2array = agentConnectProfileOptions(entry.payload.payloadc2profiles, entry.payload.c2profileparametersinstances);
                                 const payloadInfo = {...entry.payload, c2info: c2array,
                                     display: b64DecodeUnicode(entry.payload.filemetum.filename_text) + " - " + entry.payload.description,
                                     type: "payload", payloadOnHostID:entry.id,
@@ -795,21 +759,10 @@ export function TaskParametersDialog(props) {
                             return [...prev, {...cmd, choices: payloads, value: null}];
                         }
                     case "LinkInfo":
-                        const edge_active_choices = loadedAllEdgesLoading.callbackgraphedge.reduce( (prevn, edge) => {
-                            if(edge.source.id === edge.destination.id) {return prevn}
-                            if(edge.end_timestamp === null){
-                                return [...prevn, {...edge, display: "Callback " + edge.source.display_id + " --" + edge.c2profile.name + "--> Callback " + edge.destination.display_id + (edge.end_timestamp === null? "(Active)" : "(Dead at " + edge.end_timestamp + ")")}];
-                            }
-                            return prevn;
-                        }, []);
-                        const edge_dead_choices = loadedAllEdgesLoading.callbackgraphedge.reduce( (prevn, edge) => {
-                            if(edge.source.id === edge.destination.id) {return prevn}
-                            if(edge.end_timestamp !== null){
-                                return [...prevn, {...edge, display: "Callback " + edge.source.display_id + " --" + edge.c2profile.name + "--> Callback " + edge.destination.display_id + (edge.end_timestamp === null? "(Active)" : "(Dead at " + edge.end_timestamp + ")")}];
-                            }
-                            return prevn;
-                        }, []);
-                        let edge_choices = [...edge_active_choices, ...edge_dead_choices];
+                        const edge_choices = getPreferredLinkEdges(loadedAllEdgesLoading.callbackgraphedge, props.callback_id).map(edge => ({
+                            ...edge,
+                            display: `Callback ${edge.source.display_id} --${edge.c2profile.name}--> Callback ${edge.destination.display_id}${edge.end_timestamp ? ` (Ended ${edge.end_timestamp})` : " (Active)"}`,
+                        }));
                         if(edge_choices.length > 0){
                             return [...prev, {...cmd, choices: edge_choices, value: buildLinkInfoValue(edge_choices[0], props.callback_id)}];
                         }else{
@@ -854,26 +807,22 @@ export function TaskParametersDialog(props) {
                     collapsedParameters[param.name] = param.value;
                     break;
                 case "LinkInfo":
-                    if(param.value?.edge_id){
-                        collapsedParameters[param.name] = `@link:edge=${param.value.edge_id}`;
-                    } else {
-                        snackActions.warning("missing edge identifier");
+                    if(!param.value?.callback_display_id){
+                        snackActions.warning("Select a connected callback");
+                        return;
+                    }
+                    collapsedParameters[param.name] = formatLinkCallbackReference(param.value.callback_display_id, param.value.c2_profile.name);
+                    break;
+                case "AgentConnect":
+                    if(param.value?.callback_display_id){
+                        collapsedParameters[param.name] = formatLinkCallbackReference(param.value.callback_display_id, param.value.c2_profile.name);
+                    }else if(param.value?.filename && param.value.host){
+                        collapsedParameters[param.name] = formatLinkPayloadReference(param.value.filename, param.value.host, param.value.c2_profile.name);
+                    }else{
+                        snackActions.warning("Select a callback or a payload and host");
                         return;
                     }
                     break;
-                case "AgentConnect":
-                    if (Object.keys(param.value).length === 0){
-                        snackActions.warning("No connection info specified")
-                        return
-                    }
-                    //console.log(param.value)
-                    if(param.value.callback_uuid !== undefined && param.value.callback_uuid !== ""){
-                        collapsedParameters[param.name] = `@link:callback=${param.value.callback_display_id},c2=${param.value.c2_profile.name}`;
-                    } else {
-                        collapsedParameters[param.name] = `@link:payload=${param.value.agent_uuid},c2=${param.value.c2_profile.name},host=${param.value.host}`;
-                    }
-                    //collapsedParameters[param.name] = param.value;
-                    break
                 case "File":
                     if(props.captureOnly){
                         if(isSelectedFileObject(param.value)){

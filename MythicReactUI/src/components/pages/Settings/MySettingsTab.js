@@ -80,9 +80,8 @@ export function MySettingsTab({me, account, refreshAccount}) {
                 <div className="min-w-0">
                     <div className="items-center flex flex-wrap gap-4">
                         <Typography component="h2" variant="h6" className="wrap-anywhere">{account.username}</Typography>
-                        <MythicChip compact label="You" tone="info" />
                     </div>
-                    {account.email && <Typography color="textSecondary" className="wrap-anywhere">{account.email}</Typography>}
+                    <Typography color="textSecondary" className="wrap-anywhere">{account.email}</Typography>
                 </div>
             </div>
             <MythicDialogSection title="Profile & preferences">

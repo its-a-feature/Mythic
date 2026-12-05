@@ -596,88 +596,86 @@ func TestTaskReferenceReturnsDeduplicatedPostCreateActions(t *testing.T) {
 	}
 }
 
-func TestTaskReferenceLinkCallbackReferenceForAgentConnect(t *testing.T) {
-	reference, found, err := parseExactTaskReference(`@link:callback=12,c2=mesh`)
-	if err != nil {
-		t.Fatalf("unexpected parse error: %v", err)
-	}
-	if !found {
-		t.Fatal("expected @link reference to parse")
-	}
-	reference.ParameterType = COMMAND_PARAMETER_TYPE_CONNECTION_INFO
-	if err := validateTaskReference(reference, true); err != nil {
-		t.Fatalf("unexpected validation error: %v", err)
-	}
-	if reference.Selector != "c2=mesh,callback=12" {
-		t.Fatalf("selector = %q", reference.Selector)
-	}
-}
-
-func TestTaskReferenceLinkPayloadReferenceForAgentConnect(t *testing.T) {
-	reference, found, err := parseExactTaskReference(`@link:payload=payload-uuid,host=TARGET,c2=mesh`)
-	if err != nil {
-		t.Fatalf("unexpected parse error: %v", err)
-	}
-	if !found {
-		t.Fatal("expected @link reference to parse")
-	}
-	reference.ParameterType = COMMAND_PARAMETER_TYPE_CONNECTION_INFO
-	if err := validateTaskReference(reference, true); err != nil {
-		t.Fatalf("unexpected validation error: %v", err)
-	}
-}
-
-func TestTaskReferenceLinkPayloadReferenceRequiresC2(t *testing.T) {
-	reference, found, err := parseExactTaskReference(`@link:payload=payload-uuid,host=TARGET`)
-	if err != nil {
-		t.Fatalf("unexpected parse error: %v", err)
-	}
-	if !found {
-		t.Fatal("expected @link reference to parse")
-	}
-	reference.ParameterType = COMMAND_PARAMETER_TYPE_CONNECTION_INFO
-	if err := validateTaskReference(reference, true); err == nil || !strings.Contains(err.Error(), "unexpected arguments") {
-		t.Fatalf("expected missing c2 validation error, got %v", err)
+func TestTaskReferenceLinkStructuredSyntax(t *testing.T) {
+	for _, tc := range []struct {
+		raw, parameterType, selector, wantError string
+	}{
+		{"@link:callback=12,c2=mesh", COMMAND_PARAMETER_TYPE_CONNECTION_INFO, "c2=mesh,callback=12", ""},
+		{"@link:callback=12", COMMAND_PARAMETER_TYPE_CONNECTION_INFO, "callback=12", ""},
+		{"@link:callback=12", COMMAND_PARAMETER_TYPE_LINK_INFO, "callback=12", ""},
+		{"@link:c2=mesh,callback=12", COMMAND_PARAMETER_TYPE_LINK_INFO, "c2=mesh,callback=12", ""},
+		{`@link:host=TARGET,filename="Agent , Inc.exe"`, COMMAND_PARAMETER_TYPE_CONNECTION_INFO, `filename="Agent , Inc.exe",host=TARGET`, ""},
+		{`@link:filename="Agent %20.exe",host=TARGET`, COMMAND_PARAMETER_TYPE_CONNECTION_INFO, `filename="Agent %20.exe",host=TARGET`, ""},
+		{"@link:filename=agent.exe,host=TARGET,c2=mesh", COMMAND_PARAMETER_TYPE_CONNECTION_INFO, "c2=mesh,filename=agent.exe,host=TARGET", ""},
+		{"@link:filename=agent.exe", COMMAND_PARAMETER_TYPE_CONNECTION_INFO, "", "both filename and host"},
+		{`@link:filename=Agent Inc.exe,host=TARGET`, COMMAND_PARAMETER_TYPE_CONNECTION_INFO, "", "must be double-quoted"},
+		{`@link:filename="Agent Inc.exe,host=TARGET`, COMMAND_PARAMETER_TYPE_CONNECTION_INFO, "", "unterminated quote"},
+		{`@link:filename="Agent Inc.exe"extra,host=TARGET`, COMMAND_PARAMETER_TYPE_CONNECTION_INFO, "", "invalid quoting"},
+		{"@link:filename=agent.exe,host=TARGET", COMMAND_PARAMETER_TYPE_LINK_INFO, "", "LinkInfo"},
+		{"@link:callback=12,host=TARGET", COMMAND_PARAMETER_TYPE_LINK_INFO, "", "only callback and optional c2"},
+		{"@link:callback=0", COMMAND_PARAMETER_TYPE_CONNECTION_INFO, "", "positive integer"},
+		{"@link:payload=payload-uuid,host=TARGET,c2=mesh", COMMAND_PARAMETER_TYPE_CONNECTION_INFO, "", "update the old"},
+		{"@link:edge=55", COMMAND_PARAMETER_TYPE_LINK_INFO, "", "update the old"},
+	} {
+		t.Run(tc.raw+" "+tc.parameterType, func(t *testing.T) {
+			reference, err := parseStructuredTaskReference(tc.raw, taskReferenceStructuredParameterProvider{
+				Keyword: taskReferenceLinkKeyword, ParameterType: tc.parameterType,
+			})
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+					t.Fatalf("expected %q error, got %v", tc.wantError, err)
+				}
+				return
+			}
+			if err != nil || reference.Selector != tc.selector {
+				t.Fatalf("expected selector %q, got %q and %v", tc.selector, reference.Selector, err)
+			}
+		})
 	}
 }
 
-func TestTaskReferenceLinkEdgeReferenceForLinkInfo(t *testing.T) {
-	reference, found, err := parseExactTaskReference(`@link:edge=55`)
-	if err != nil {
-		t.Fatalf("unexpected parse error: %v", err)
-	}
-	if !found {
-		t.Fatal("expected @link reference to parse")
-	}
-	reference.ParameterType = COMMAND_PARAMETER_TYPE_LINK_INFO
-	if err := validateTaskReference(reference, true); err != nil {
-		t.Fatalf("unexpected validation error: %v", err)
+func TestTaskReferenceLinkShorthandRequiresAnOperatorSession(t *testing.T) {
+	for _, input := range []struct{ raw, parameterType string }{
+		{"@link:filename=agent.exe,host=TARGET,c2=mesh", COMMAND_PARAMETER_TYPE_CONNECTION_INFO},
+		{"@link:callback=12", COMMAND_PARAMETER_TYPE_CONNECTION_INFO},
+		{"@link:callback=12,c2=mesh", COMMAND_PARAMETER_TYPE_LINK_INFO},
+	} {
+		t.Run(input.raw, func(t *testing.T) {
+			ref, err := parseStructuredTaskReference(input.raw, taskReferenceStructuredParameterProvider{
+				Keyword: taskReferenceLinkKeyword, ParameterType: input.parameterType,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = resolveTaskReferenceBatch(taskReferenceResolveContext{OperationID: 1}, []taskReference{ref})
+			if err == nil || !strings.Contains(err.Error(), "signed-in operator") {
+				t.Fatalf("expected operator session error, got %v", err)
+			}
+		})
 	}
 }
 
-func TestTaskReferenceLinkRejectsWrongParameterType(t *testing.T) {
-	reference, found, err := parseExactTaskReference(`@link:edge=55`)
-	if err != nil {
-		t.Fatalf("unexpected parse error: %v", err)
-	}
-	if !found {
-		t.Fatal("expected @link reference to parse")
-	}
-	reference.ParameterType = COMMAND_PARAMETER_TYPE_CONNECTION_INFO
-	if err := validateTaskReference(reference, true); err == nil || !strings.Contains(err.Error(), "AgentConnect") {
-		t.Fatalf("expected wrong parameter type error, got %v", err)
-	}
-
-	reference, found, err = parseExactTaskReference(`@link:callback=12,c2=mesh`)
-	if err != nil {
-		t.Fatalf("unexpected parse error: %v", err)
-	}
-	if !found {
-		t.Fatal("expected @link reference to parse")
-	}
-	reference.ParameterType = COMMAND_PARAMETER_TYPE_LINK_INFO
-	if err := validateTaskReference(reference, true); err == nil || !strings.Contains(err.Error(), "LinkInfo") {
-		t.Fatalf("expected wrong parameter type error, got %v", err)
+func TestTaskReferenceLinkProfileSelection(t *testing.T) {
+	mesh := linkTaskReferenceC2Profile{ID: 1, Name: "mesh"}
+	smb := linkTaskReferenceC2Profile{ID: 2, Name: "smb"}
+	for _, tc := range []struct {
+		name      string
+		profiles  []linkTaskReferenceC2Profile
+		want      linkTaskReferenceC2Profile
+		wantError string
+	}{
+		{"", []linkTaskReferenceC2Profile{mesh}, mesh, ""},
+		{"SMB", []linkTaskReferenceC2Profile{smb}, smb, ""},
+		{"", nil, linkTaskReferenceC2Profile{}, "no eligible"},
+		{"http", nil, linkTaskReferenceC2Profile{}, "does not use"},
+		{"", []linkTaskReferenceC2Profile{mesh, smb}, linkTaskReferenceC2Profile{}, "specify c2"},
+	} {
+		got, err := selectLinkTaskReferenceC2Profile(tc.profiles, tc.name, "callback")
+		if tc.wantError == "" && (err != nil || got != tc.want) {
+			t.Errorf("profile %q: got %#v and %v", tc.name, got, err)
+		} else if tc.wantError != "" && (err == nil || !strings.Contains(err.Error(), tc.wantError)) {
+			t.Errorf("profile %q: expected %q error, got %v", tc.name, tc.wantError, err)
+		}
 	}
 }
 
@@ -698,7 +696,7 @@ func TestTaskReferenceLinkRejectsExistingStructuredAgentConnectValues(t *testing
 
 func TestTaskReferenceLinkStructuredCollection(t *testing.T) {
 	matches, err := collectTaskReferencesFromJSON(
-		map[string]interface{}{"conn": "@link:payload=payload-uuid,host=TARGET,c2=mesh"},
+		map[string]interface{}{"conn": "@link:filename=agent.exe,host=TARGET,c2=mesh"},
 		taskReferenceResolveContext{
 			OperationID: 42,
 			StructuredParameterProviders: map[string]taskReferenceStructuredParameterProvider{
@@ -714,7 +712,7 @@ func TestTaskReferenceLinkStructuredCollection(t *testing.T) {
 	if len(matches) != 1 {
 		t.Fatalf("expected one link match, got %d", len(matches))
 	}
-	if matches[0].Reference.Selector != "c2=mesh,host=TARGET,payload=payload-uuid" {
+	if matches[0].Reference.Selector != "c2=mesh,filename=agent.exe,host=TARGET" {
 		t.Fatalf("unexpected selector: %q", matches[0].Reference.Selector)
 	}
 	if matches[0].Reference.ParameterType != COMMAND_PARAMETER_TYPE_CONNECTION_INFO {
@@ -723,7 +721,7 @@ func TestTaskReferenceLinkStructuredCollection(t *testing.T) {
 }
 
 func TestTaskReferenceLinkNamedArgsAreNotScalarReferences(t *testing.T) {
-	matches, err := collectTaskReferencesFromString(`connect @link:payload=payload-uuid,host=TARGET,c2=mesh`, nil)
+	matches, err := collectTaskReferencesFromString(`connect @link:filename=agent.exe,host=TARGET,c2=mesh`, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

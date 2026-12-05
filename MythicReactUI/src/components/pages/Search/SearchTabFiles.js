@@ -25,7 +25,6 @@ import {MythicDialog} from "../../MythicComponents/MythicDialog";
 import {MythicDraggableDialogTitle} from "../../MythicComponents/MythicDraggableDialogTitle";
 import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
-import Button from '@mui/material/Button';
 import {MythicActionButton} from '../../MythicComponents/MythicActionButton';
 import TextField from '@mui/material/TextField';
 import {ResponseDisplayPlaintext} from "../Callbacks/ResponseDisplayPlaintext";
@@ -642,11 +641,18 @@ const SearchTabFilesSearchPanel = (props) => {
         }
     }
     const onFileChange = async (evt) => {
+        let successCount = 0;
         for(let i = 0; i < evt.target.files.length; i++){
             let newUUID = await UploadTaskFile(evt.target.files[i], "Manually uploaded");
             if (newUUID) {
-                snackActions.success("Successfully uploaded file. It's available in 'uploads'")
+                successCount += 1;
             }
+        }
+        if(successCount > 0){
+            snackActions.success("Successfully uploaded " + successCount + " file(s) to 'Uploads'");
+            setSearchLocation("Uploads");
+            props.onChangeSearchLocation("Uploads");
+            props.changeSearchParam("location", "Uploads");
         }
     }
     React.useEffect(() => {

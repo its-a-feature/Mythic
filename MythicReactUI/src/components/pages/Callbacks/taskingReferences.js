@@ -1,97 +1,42 @@
 import React from 'react';
-import {gql, useLazyQuery} from '@apollo/client';
+import {useLazyQuery} from '@apollo/client';
 import {Box, DialogActions, DialogContent, DialogTitle, Typography} from '@mui/material';
 import {MythicActionButton} from '../../MythicComponents/MythicActionButton';
 import {MythicDialog} from '../../MythicComponents/MythicDialog';
-import {MythicStyledTooltip} from '../../MythicComponents/MythicStyledTooltip';
 import {
-    CredentialReferenceFieldDialog,
-    CredentialReferencePickerDialog,
-    CredentialReferenceToken,
+    CredentialReferenceSelectFieldDialog,
+    CredentialReferenceSelectCredentialDialog,
+    CredentialReferenceTokenDisplay,
     credentialReferenceByIdsQuery,
     formatCredentialReference,
-    getCredentialTaskReferenceCaretContext,
+    getCredentialTaskReferenceInOtherParameterText,
     getCredentialTaskReferenceReviewLabel,
     getCredentialTaskReferenceReviewValue,
     getUnavailableCredentialReferences,
     isCredentialReference,
     parseCredentialReferences,
     parseExactCredentialReference,
-    uniqueCredentialReferenceIDs,
+    uniqueCredentialReferenceIDs, credentialReferenceKeyword,
 } from './taskingReferencesCredential';
 import {
+    buildGenericAliasReferencesByName, genericAliasReferenceKeyword,
+    genericAliasReferenceProvider,
+    genericAliasReferenceQuery,
+    GenericAliasReferenceTokenDisplay, getGenericAliasTaskReferenceReviewValue, parseGenericAliasReferences,
+    uniqueGenericAliasNames,
+} from './taskingReferencesGeneric';
+import {
     LinkReferencePickerDialog,
-    LinkReferenceToken,
-    buildLinkReferenceDisplayContext,
-    emptyLinkReferenceDisplayContext,
+    LinkReferenceTokenDisplay,
     getLinkTaskReferenceReviewLabel,
     getLinkTaskReferenceReviewValue,
-    getLinkReferenceLookupVariables,
-    hasLinkReferenceLookupVariables,
     isLinkReference,
-    linkReferenceDisplayQuery,
-    linkReferenceLookupVariablesKey,
-    parseLinkReferences,
+    parseLinkReferences, linkReferenceKeyword,
 } from './taskingReferencesLink';
 
-const genericAliasReferenceRegex = /(^|[^A-Za-z0-9_-])@([A-Za-z][A-Za-z0-9_-]*)/g;
-const reservedTaskReferenceKeywords = new Set(["cred", "link"]);
-
-const parseGenericAliasReferences = (value) => {
-    const text = String(value || "");
-    const references = [];
-    for(const match of text.matchAll(genericAliasReferenceRegex)){
-        const name = String(match[2] || "").toLowerCase();
-        const aliasStart = (match.index || 0) + match[1].length;
-        const aliasEnd = aliasStart + name.length + 1;
-        if(reservedTaskReferenceKeywords.has(name)){
-            continue;
-        }
-        if(text[aliasEnd] === ":"){
-            continue;
-        }
-        references.push({
-            raw: text.slice(aliasStart, aliasEnd),
-            keyword: "alias",
-            selector: name,
-            field: "",
-            index: aliasStart,
-        });
-    }
-    return references;
-}
-
-const genericAliasReferenceQuery = gql`
-query GenericAliasReferenceDisplay($names: [String!]!) {
-    operator_alias(where: {active: {_eq: true}, alias_type: {_eq: "generic"}, name: {_in: $names}}) {
-        id
-        name
-        alias
-        payloadtype_id
-        consuming_container_id
-        payloadtype {
-            name
-        }
-        consuming_container {
-            name
-        }
-    }
-}
-`;
-
-const uniqueGenericAliasNames = (references) => {
-    const names = new Set();
-    references.forEach((reference) => {
-        if(reference.keyword === "alias" && reference.selector){
-            names.add(reference.selector);
-        }
-    });
-    return Array.from(names).sort((a, b) => a.localeCompare(b));
-}
-
 export {
-    CredentialReferenceFieldDialog,
-    CredentialReferencePickerDialog,
+    CredentialReferenceSelectFieldDialog,
+    CredentialReferenceSelectCredentialDialog,
     LinkReferencePickerDialog,
     formatCredentialReference,
     parseExactCredentialReference,
@@ -99,44 +44,29 @@ export {
 
 const taskReferenceProviders = [
     {
-        keyword: "cred",
+        keyword: credentialReferenceKeyword,
         parseReferences: parseCredentialReferences,
         isReference: isCredentialReference,
         getReviewLabel: getCredentialTaskReferenceReviewLabel,
         getReviewValue: (reference, context) => getCredentialTaskReferenceReviewValue(reference, context.credentialsByID[Number(reference.selector)]),
-        renderToken: (reference, context) => <CredentialReferenceToken reference={reference} credential={context.credentialsByID[Number(reference.selector)]} />,
+        renderToken: (reference, context) => <CredentialReferenceTokenDisplay reference={reference} credential={context.credentialsByID[Number(reference.selector)]} />,
     },
     {
-        keyword: "link",
+        keyword: linkReferenceKeyword,
         parseReferences: parseLinkReferences,
         isReference: isLinkReference,
         getReviewLabel: getLinkTaskReferenceReviewLabel,
         getReviewValue: getLinkTaskReferenceReviewValue,
-        renderToken: (reference, context) => <LinkReferenceToken reference={reference} linkReferences={context.linkReferences} />,
+        renderToken: (reference) => <LinkReferenceTokenDisplay reference={reference} />,
     },
     {
-        keyword: "alias",
+        keyword: genericAliasReferenceKeyword,
         parseReferences: parseGenericAliasReferences,
-        isReference: (reference) => reference?.keyword === "alias",
+        isReference: (reference) => reference?.keyword?.toLowerCase() === genericAliasReferenceKeyword,
         getReviewLabel: () => "Generic alias",
-        getReviewValue: (reference, context) => {
-            const aliases = context.aliasesByName?.[reference.selector] || [];
-            if(aliases.length === 0){
-                return "Alias will be resolved on the server";
-            }
-            return aliases.map((alias) => {
-                const scope = alias.payloadtype_id ? `Callback: ${alias.payloadtype?.name || alias.payloadtype_id}` :
-                    alias.consuming_container_id ? `AI: ${alias.consuming_container?.name || alias.consuming_container_id}` :
-                        "Global";
-                return `${alias.alias} (${scope})`;
-            }).join("\n");
-        },
-        renderToken: (reference) => (
-            <MythicStyledTooltip title={reference.raw}>
-                <span className="mythic-reference-token text-xs font-700 leading-140 items-center inline-flex mythic-reference-token-keyword max-w-full min-w-0 wrap-anywhere rounded cursor-pointer mythic-tone-secondary bg-tone-1 border border-tone-2 font-mono">{reference.raw}</span>
-            </MythicStyledTooltip>
-        ),
-    },
+        getReviewValue: getGenericAliasTaskReferenceReviewValue,
+        renderToken: (reference) => <GenericAliasReferenceTokenDisplay reference={reference} />,
+    }
 ];
 
 const taskReferenceProviderForReference = (reference) => {
@@ -145,13 +75,62 @@ const taskReferenceProviderForReference = (reference) => {
 
 export const parseTaskReferences = (value) => {
     const text = String(value || "");
+    const links = parseLinkReferences(text);
     return taskReferenceProviders
-        .flatMap((provider) => provider.parseReferences(text))
+        .flatMap(provider => provider.keyword === linkReferenceKeyword ? links : provider.parseReferences(text)
+            .filter(reference => !links.some(({quotedFilename}) => quotedFilename &&
+                reference.index >= quotedFilename.start && reference.index < quotedFilename.end)))
         .sort((a, b) => a.index - b.index || b.raw.length - a.raw.length);
 }
 
-export const getTaskReferenceCaretContext = (text, cursorPosition) => {
-    return getCredentialTaskReferenceCaretContext(text, cursorPosition);
+const jsonStringOffset = (source, offset) => {
+    let index = 1;
+    for(let decoded = 0; decoded < offset; decoded++){
+        index += source[index] === "\\" ? (source[index + 1] === "u" ? 6 : 2) : 1;
+    }
+    return index;
+}
+
+export const parseTaskParameterReferences = (value) => {
+    const text = String(value || "");
+    try{
+        const params = JSON.parse(text);
+        if(!params || typeof params !== "object"){
+            return parseTaskReferences(text);
+        }
+    }catch{
+        return parseTaskReferences(text);
+    }
+
+    const references = [];
+    for(const match of text.matchAll(/"(?:[^"\\]|\\.)*"/g)){
+        const encoded = match[0];
+        if(/^\s*:/.test(text.slice(match.index + encoded.length))){
+            continue;
+        }
+        const decoded = JSON.parse(encoded);
+        if(!decoded.includes("@")){
+            continue;
+        }
+        for(const reference of parseTaskReferences(decoded)){
+            if(isLinkReference(reference) && reference.raw !== decoded){
+                continue;
+            }
+            // Keep the raw reference for review and use source offsets for rendering JSON.
+            const start = jsonStringOffset(encoded, reference.index);
+            const end = jsonStringOffset(encoded, reference.index + reference.raw.length);
+            references.push({...reference, index: match.index + start, sourceLength: end - start});
+        }
+    }
+    return references;
+}
+
+export const getTaskReferenceInOtherParameterText = (text, cursorPosition) => {
+    const credentialContext = getCredentialTaskReferenceInOtherParameterText(text, cursorPosition);
+    if(credentialContext){
+        return credentialContext;
+    }
+
 }
 
 export const replaceTextRange = (text, start, end, replacement) => {
@@ -189,7 +168,6 @@ const selectedTaskReferencesCoverAll = (references, selectedTaskReferences) => {
 const emptyTaskReferenceContext = () => ({
     credentialsByID: {},
     aliasesByName: {},
-    linkReferences: emptyLinkReferenceDisplayContext(),
 });
 
 const useTaskReferenceLookupContext = (references, options={}) => {
@@ -197,9 +175,6 @@ const useTaskReferenceLookupContext = (references, options={}) => {
     const credentialIDs = React.useMemo(() => uniqueCredentialReferenceIDs(references), [references]);
     const credentialIDKey = credentialIDs.join(",");
     const [getCredentials, credentialQuery] = useLazyQuery(credentialReferenceByIdsQuery, {fetchPolicy: credentialFetchPolicy});
-    const linkReferenceVariables = React.useMemo(() => getLinkReferenceLookupVariables(references), [references]);
-    const linkLookupKey = React.useMemo(() => linkReferenceLookupVariablesKey(linkReferenceVariables), [linkReferenceVariables]);
-    const [getLinkReferences, linkReferenceQuery] = useLazyQuery(linkReferenceDisplayQuery, {fetchPolicy: "cache-first"});
     const aliasNames = React.useMemo(() => uniqueGenericAliasNames(references), [references]);
     const aliasNameKey = aliasNames.join(",");
     const [getAliases, aliasQuery] = useLazyQuery(genericAliasReferenceQuery, {fetchPolicy: "cache-first"});
@@ -210,12 +185,6 @@ const useTaskReferenceLookupContext = (references, options={}) => {
             getCredentials({variables: {ids: credentialIDs}});
         }
     }, [credentialIDKey, credentialIDs, getCredentials]);
-
-    React.useEffect(() => {
-        if(hasLinkReferenceLookupVariables(linkReferenceVariables)){
-            getLinkReferences({variables: linkReferenceVariables});
-        }
-    }, [getLinkReferences, linkReferenceVariables, linkLookupKey]);
 
     React.useEffect(() => {
         if(aliasNames.length > 0){
@@ -230,19 +199,12 @@ const useTaskReferenceLookupContext = (references, options={}) => {
         }, {});
     }, [credentialQuery.data]);
 
-    const linkReferences = React.useMemo(() => {
-        return buildLinkReferenceDisplayContext(linkReferenceQuery.data);
-    }, [linkReferenceQuery.data]);
-
     const aliasesByName = React.useMemo(() => {
-        return (aliasQuery.data?.operator_alias || []).reduce((previous, alias) => {
-            previous[alias.name] = [...(previous[alias.name] || []), alias];
-            return previous;
-        }, {});
+        return buildGenericAliasReferencesByName(aliasQuery.data);
     }, [aliasQuery.data]);
 
     return {
-        context: {credentialsByID, aliasesByName, linkReferences},
+        context: {credentialsByID, aliasesByName},
         credentialsLoading: credentialQuery.loading || (credentialIDs.length > 0 && !credentialQuery.called),
     };
 }
@@ -260,7 +222,7 @@ export function useTaskReferenceSubmitter(createTask) {
         const {onTaskReferenceReviewCancel, ...taskOptions} = options || {};
         const variables = options?.variables || {};
         const {taskVariables, selectedTaskReferences} = splitTaskReferenceVariables(variables);
-        const references = parseTaskReferences(taskVariables.params || "");
+        const references = parseTaskParameterReferences(taskVariables.params);
         if(taskVariables.resolve_task_references === false || references.length === 0){
             createTask({...taskOptions, variables: taskVariables});
             return;
@@ -298,7 +260,7 @@ export function useTaskReferenceSubmitter(createTask) {
         closeDialog();
     }, [closeDialog, createTask, pendingVariables]);
     const dialog = pendingVariables ? (
-        <MythicDialog fullWidth={true} maxWidth="md" open={pendingVariables !== null}
+        <MythicDialog fullWidth={true} maxWidth="md" open={true}
                       onClose={cancelSubmit}
                       innerDialog={<TaskReferenceConfirmationDialog
                           variables={pendingVariables}
@@ -314,7 +276,9 @@ export function useTaskReferenceSubmitter(createTask) {
 }
 
 export function TaskReferenceDisplay({text}) {
-    const references = React.useMemo(() => parseTaskReferences(text), [text]);
+    const references = React.useMemo(() =>
+        parseTaskParameterReferences(text),
+    [text]);
     const {context: taskReferenceContext} = useTaskReferenceLookupContext(references);
 
     if(references.length === 0){
@@ -325,7 +289,7 @@ export function TaskReferenceDisplay({text}) {
 }
 
 function TaskReferenceInlinePreview({text, taskReferenceContext}) {
-    const previewReferences = parseTaskReferences(text);
+    const previewReferences = parseTaskParameterReferences(text);
     if(previewReferences.length === 0){
         return <>{text}</>;
     }
@@ -340,7 +304,7 @@ const renderTaskReferenceText = (text, references, context) => {
             parts.push(<span key={`text-${index}`}>{String(text || "").slice(lastIndex, reference.index)}</span>);
         }
         parts.push(<TaskReferenceToken key={`reference-${index}`} reference={reference} context={context} />);
-        lastIndex = reference.index + reference.raw.length;
+        lastIndex = reference.index + (reference.sourceLength ?? reference.raw.length);
     });
     if(lastIndex < String(text || "").length){
         parts.push(<span key="text-tail">{String(text || "").slice(lastIndex)}</span>);
