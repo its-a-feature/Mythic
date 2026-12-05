@@ -49,6 +49,18 @@ func ImportCallbackConfigWebhook(c *gin.Context) {
 		return
 	}
 	callbackConfig := input.Input.Config
+	if callbackConfigUsesCryptoProvider(callbackConfig) {
+		c.JSON(http.StatusOK, ImportCallbackConfigResponse{Status: "error", Error: callbackConfigProviderImportError})
+		return
+	}
+	if uses, err := payloadUsesCryptoProvider(database.DB, callbackConfig.Payload.UuID); err != nil {
+		logging.LogError(err, "Failed to check the imported configuration's payload for provider cryptography")
+		c.JSON(http.StatusOK, ImportCallbackConfigResponse{Status: "error", Error: "Failed to check the configuration's payload"})
+		return
+	} else if uses {
+		c.JSON(http.StatusOK, ImportCallbackConfigResponse{Status: "error", Error: callbackConfigProviderImportError})
+		return
+	}
 	// get the associated database information
 	operatorOperation := ginOperatorOperation.(*databaseStructs.Operatoroperation)
 	// have to process the callback configuration in order from most generic to most specific
