@@ -57,6 +57,9 @@ func handleAgentMessageCheckin(incoming *map[string]interface{}, UUIDInfo *cache
 		logging.LogError(err, "Failed to decode agent message into MythicRPCCallbackCreateMessage")
 		return nil, errors.New(fmt.Sprintf("Failed to decode agent message into MythicRPCCallbackCreateMessage struct: %s", err.Error()))
 	}
+	if err := bindCryptoProviderCheckin(UUIDInfo, *incoming, agentMessage.PayloadUUID, &mythicRPCCallbackCreateMessage); err != nil {
+		return nil, err
+	}
 	// Bind enrollment to the payload authenticated by the outer identity.
 	var authenticatedPayloadUUID string
 	if err := database.DB.Get(&authenticatedPayloadUUID, `SELECT uuid FROM payload WHERE id=$1`, UUIDInfo.PayloadID); err != nil {
@@ -68,7 +71,7 @@ func handleAgentMessageCheckin(incoming *map[string]interface{}, UUIDInfo *cache
 	mythicRPCCallbackCreateMessage.PayloadUUID = authenticatedPayloadUUID
 	mythicRPCCallbackCreateMessage.C2ProfileName = UUIDInfo.C2ProfileName
 	newCryptoKeys := UUIDInfo.getAllKeys()
-	if len(newCryptoKeys) > 0 {
+	if UUIDInfo.CryptoProviderBindingID == "" && len(newCryptoKeys) > 0 {
 		if agentMessage.EncKey == nil || len(*agentMessage.EncKey) == 0 {
 			mythicRPCCallbackCreateMessage.EncryptionKey = newCryptoKeys[0].EncKey
 			mythicRPCCallbackCreateMessage.CryptoType = newCryptoKeys[0].Value

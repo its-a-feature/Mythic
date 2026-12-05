@@ -525,6 +525,10 @@ func getFinalStringForDatabaseInstanceValueFromDefaultDatabaseString(parameterTy
 	}
 }
 func GetInterfaceValueForContainer(parameterType string, finalString string, encKey *[]byte, decKey *[]byte, cryptoType bool) (interface{}, error) {
+	if cryptoType && strings.HasPrefix(finalString, "provider:") {
+		// A crypto provider selection has the crypto parameter shape whatever its type.
+		parameterType = BUILD_PARAMETER_TYPE_CHOOSE_ONE
+	}
 	switch parameterType {
 	case BUILD_PARAMETER_TYPE_CHOOSE_ONE:
 		if cryptoType {

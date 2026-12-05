@@ -31,6 +31,11 @@ func handleAgentMessageUpdateInfo(incoming *map[string]interface{}, uUIDInfo *ca
 			logging.LogError(err, "Failed to find callback information")
 			return nil, errors.New(fmt.Sprintf("Failed to find callback"))
 		}
+		if callback.CryptoProviderBindingID.Valid {
+			if err := validateCryptoProviderAgentFields(*incoming); err != nil {
+				return nil, err
+			}
+		}
 		if agentMessage.User != "" {
 			callback.User = agentMessage.User
 		}

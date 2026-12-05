@@ -344,12 +344,14 @@ func getDelegateTaskMessages(callbackID int, agentUUIDLength int, updateCheckinT
 			if err != nil {
 				logging.LogError(err, "Failed to recursively encrypt message")
 				pendingAgentRPCResponses.restore(targetCallbackId, pendingAgentRPCResults)
+				failUndeliveredDelegateTasks(tasks, err)
 				continue
 			}
 			delegateMessages = append(delegateMessages, delegateMessageResponse{
 				Message:       string(wrappedMessage),
 				SuppliedUuid:  routablePath[len(routablePath)-1].DestinationAgentId,
 				C2ProfileName: routablePath[len(routablePath)-1].C2ProfileName,
+				agentTaskIDs:  agentTaskIDsOfTasks(tasks),
 			})
 		}
 	}

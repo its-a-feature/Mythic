@@ -113,7 +113,9 @@ func CallbackDecryptMessage(input MythicRPCCallbackDecryptBytesMessage, authCont
 	if cachedInfo.MythicEncrypts {
 		// Mythic does encryption, so handle it
 		//logging.LogInfo("Decrypt message", "mythic encrypts", true)
-		decrypted, err := cachedInfo.IterateAndAct(&agentMessage, "decrypt")
+		// A provider route opens under normal processing's request ID, so the
+		// peek does not consume the message.
+		decrypted, err := cryptoProviderPeekCache(cachedInfo, agentMessage).IterateAndAct(&agentMessage, "decrypt")
 		if err != nil {
 			return nil, err
 		}

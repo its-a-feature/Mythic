@@ -42,6 +42,11 @@ type MythicRPCCallbackCreateMessage struct {
 	ProcessName          string   `json:"process_name" mapstructure:"process_name"`
 	Cwd                  string   `json:"cwd" mapstructure:"cwd"`
 	ImpersonationContext string   `json:"impersonation_context" mapstructure:"impersonation_context"`
+
+	// These claims are set only after the backend authenticates a staged session.
+	CryptoProviderBindingID   *string `json:"-" mapstructure:"-"`
+	CryptoProviderRequestID   string  `json:"-" mapstructure:"-"`
+	CryptoProviderStagingUUID string  `json:"-" mapstructure:"-"`
 }
 type MythicRPCCallbackCreateMessageResponse struct {
 	Success           bool   `json:"success"`
@@ -150,6 +155,9 @@ func MythicRPCCallbackCreate(input MythicRPCCallbackCreateMessage, authContext R
 		} else if len(processPieces.PathPieces) > 0 {
 			callback.ProcessShortName = processPieces.PathPieces[len(processPieces.PathPieces)-1]
 		}
+	}
+	if providerResponse, handled := createCryptoProviderCallbackForRoute(input, authContext, callback, payload); handled {
+		return providerResponse
 	}
 	transaction, err := database.DB.Beginx()
 	if err != nil {
@@ -341,6 +349,23 @@ func MythicRPCCallbackCreate(input MythicRPCCallbackCreateMessage, authContext R
 		}
 
 	}
+	notifyCallbackCreated(callback, payload, authContext)
+	if _, err := database.DB.Exec(`INSERT INTO payloadonhost
+					(host, payload_id, operation_id) VALUES
+					($1, $2, $3)`,
+		callback.Host, payload.ID, callback.OperationID); err != nil {
+		logging.LogError(err, "Failed to register callback on host")
+	}
+	response.AgentCallbackID = callback.AgentCallbackID
+	response.CallbackID = callback.ID
+	response.CallbackDisplayID = callback.DisplayID
+	response.Success = true
+	triggerCallbackCreatedEvents(callback, authContext)
+	return response
+}
+
+// notifyCallbackCreated augments commands and emits callback notifications.
+func notifyCallbackCreated(callback databaseStructs.Callback, payload databaseStructs.Payload, authContext RabbitMQAuthContext) {
 	addCommandAugmentsToCallback(callback.ID, payload.Os, payload.Payloadtype.Name, callback.OperatorID, authContext)
 	operationsMsg := fmt.Sprintf("New Callback (%d) %s@%s with pid %d", callback.DisplayID, callback.User, callback.Host, callback.PID)
 	go SendAllOperationsMessage(operationsMsg, callback.OperationID, "", database.MESSAGE_LEVEL_INFO, false)
@@ -366,7 +391,7 @@ func MythicRPCCallbackCreate(input MythicRPCCallbackCreateMessage, authContext R
 		ImpersonationContext: callback.ImpersonationContext,
 	}
 	webhookMapData := map[string]interface{}{}
-	err = mapstructure.Decode(webhookData, &webhookMapData)
+	err := mapstructure.Decode(webhookData, &webhookMapData)
 	if err != nil {
 		logging.LogError(err, "Failed to convert struct to map for sending callback webhook")
 	}
@@ -382,16 +407,10 @@ func MythicRPCCallbackCreate(input MythicRPCCallbackCreateMessage, authContext R
 			Data:             webhookMapData,
 		})
 	}
-	if _, err := database.DB.Exec(`INSERT INTO payloadonhost 
-					(host, payload_id, operation_id) VALUES 
-					($1, $2, $3)`,
-		callback.Host, payload.ID, callback.OperationID); err != nil {
-		logging.LogError(err, "Failed to register callback on host")
-	}
-	response.AgentCallbackID = callback.AgentCallbackID
-	response.CallbackID = callback.ID
-	response.CallbackDisplayID = callback.DisplayID
-	response.Success = true
+}
+
+// triggerCallbackCreatedEvents runs after callback setup is complete.
+func triggerCallbackCreatedEvents(callback databaseStructs.Callback, authContext RabbitMQAuthContext) {
 	go sendPtOnNewCallback(callback.ID, authContext)
 	go func(triggerData databaseStructs.Callback) {
 		EventingChannel <- EventNotification{
@@ -402,8 +421,8 @@ func MythicRPCCallbackCreate(input MythicRPCCallbackCreateMessage, authContext R
 			PayloadID:   callback.RegisteredPayloadID,
 		}
 	}(callback)
-	return response
 }
+
 func sendPtOnNewCallback(callbackId int, authContext RabbitMQAuthContext) {
 	allCallbackData := GetOnNewCallbackConfigurationForContainer(callbackId)
 	_ = RabbitMQConnection.SendPtOnNewCallback(allCallbackData, authContext)

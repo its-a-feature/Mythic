@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/its-a-feature/Mythic/authorization"
-	mythicCrypto "github.com/its-a-feature/Mythic/crypto"
 	"github.com/its-a-feature/Mythic/database"
 	databaseStructs "github.com/its-a-feature/Mythic/database/structs"
 	"github.com/its-a-feature/Mythic/logging"
@@ -219,7 +218,7 @@ func associateBuildParametersWithPayload(databasePayload databaseStructs.Payload
 			Value:            finalBuildParameters[databaseBuildParameter.Name],
 		}
 		if databaseBuildParameter.IsCryptoType {
-			if databasePayload.Payloadtype.TranslationContainerID.Valid && !databasePayload.Payloadtype.MythicEncrypts {
+			if databasePayload.Payloadtype.TranslationContainerID.Valid && !databasePayload.Payloadtype.MythicEncrypts && !strings.HasPrefix(finalBuildParameters[databaseBuildParameter.Name], "provider:") {
 				cryptoKeysResponse, err := RabbitMQConnection.SendTrRPCGenerateEncryptionKeys(TrGenerateEncryptionKeysMessage{
 					TranslationContainerName: databasePayload.Payloadtype.Translationcontainer.Name,
 					C2Name:                   "",
@@ -241,7 +240,7 @@ func associateBuildParametersWithPayload(databasePayload databaseStructs.Payload
 					databaseBuildParameterInstance.DecKey = cryptoKeysResponse.DecryptionKey
 				}
 			} else {
-				cryptoKeys, err := mythicCrypto.GenerateKeysForPayload(finalBuildParameters[databaseBuildParameter.Name])
+				cryptoKeys, err := cryptoKeysForPayloadParameter(databasePayload.Payloadtype, finalBuildParameters[databaseBuildParameter.Name])
 				if err != nil {
 					logging.LogError(err, "Failed to generate crypto keys for payload")
 					return nil, err
@@ -415,7 +414,7 @@ func associateC2ProfilesWithPayload(databasePayload databaseStructs.Payload, c2P
 			c2ParameterInstance.OperationID.Valid = true
 			c2ParameterInstance.OperationID.Int64 = int64(databasePayload.OperationID)
 			if databaseC2ProfileParameter.IsCryptoType {
-				if databasePayload.Payloadtype.TranslationContainerID.Valid && !databasePayload.Payloadtype.MythicEncrypts {
+				if databasePayload.Payloadtype.TranslationContainerID.Valid && !databasePayload.Payloadtype.MythicEncrypts && !strings.HasPrefix(paramStringVal, "provider:") {
 					cryptoKeysResponse, err := RabbitMQConnection.SendTrRPCGenerateEncryptionKeys(TrGenerateEncryptionKeysMessage{
 						TranslationContainerName: databasePayload.Payloadtype.Translationcontainer.Name,
 						C2Name:                   "",
@@ -437,7 +436,7 @@ func associateC2ProfilesWithPayload(databasePayload databaseStructs.Payload, c2P
 						c2ParameterInstance.DecKey = cryptoKeysResponse.DecryptionKey
 					}
 				} else {
-					cryptoKeys, err := mythicCrypto.GenerateKeysForPayload(paramStringVal)
+					cryptoKeys, err := cryptoKeysForPayloadParameter(databasePayload.Payloadtype, paramStringVal)
 					if err != nil {
 						logging.LogError(err, "Failed to generate crypto keys for payload", "value", paramStringVal, "name", databaseC2ProfileParameter.Name)
 						return nil, err

@@ -105,6 +105,7 @@ func Initialize() {
 	markInterruptedTaskCompletionHandlers()
 	invalidateAllNonUserAPITokens()
 	go startShortLivedAPITokenCleanup()
+	startCryptoProviderLedgerMaintenance()
 	InvalidateOperationEventLogCacheMap()
 	go listenForOperationsEventLogMessages()
 	go listenForWriteDownloadChunkToLocalDisk()
