@@ -1,6 +1,7 @@
 package rabbitmq
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -98,7 +99,8 @@ func consumingServicesSync(in ConsumingContainerSyncMessage) error {
 		return errors.New(fmt.Sprintf("%s's version, %s, isn't supported. Only versions >= %s and < %s are supported. \nThis likely means your PyPi or Golang library is out of date compared to the Mythic server.",
 			in.ConsumingContainer.Name, in.ContainerVersion, validContainerVersionMin, validContainerVersionMax))
 	}
-	if err := database.DB.Get(&consumingContainer, `SELECT * FROM consuming_container WHERE "name"=$1`, in.ConsumingContainer.Name); err != nil {
+	err := database.DB.Get(&consumingContainer, `SELECT * FROM consuming_container WHERE "name"=$1`, in.ConsumingContainer.Name)
+	if errors.Is(err, sql.ErrNoRows) {
 		// this means we don't have the c2 profile, so we need to create it and all the associated components
 		logging.LogDebug("Failed to find consuming container, syncing new data")
 		consumingContainer.Name = in.ConsumingContainer.Name
@@ -116,6 +118,7 @@ func consumingServicesSync(in ConsumingContainerSyncMessage) error {
 			logging.LogError(err, "Failed to create new consuming_container statement")
 			return err
 		} else {
+			defer statement.Close()
 			if err = statement.Get(&consumingContainer.ID, consumingContainer); err != nil {
 				logging.LogError(err, "Failed to create new consuming_container")
 				return err
@@ -123,22 +126,34 @@ func consumingServicesSync(in ConsumingContainerSyncMessage) error {
 				logging.LogDebug("New container", "consuming_container", consumingContainer)
 			}
 		}
-	} else {
+	} else if err == nil {
 		// the payload exists in the database, so we need to go down the track of updating/adding/removing information
 		logging.LogDebug("Found consuming_container", "consuming_container", consumingContainer)
+		existing := consumingContainer
 		consumingContainer.ContainerRunning = true
 		consumingContainer.Description = in.ConsumingContainer.Description
 		consumingContainer.Deleted = false
 		consumingContainer.Type = in.ConsumingContainer.Type
 		consumingContainer.SemVer = in.ConsumingContainer.SemVer
 		consumingContainer.Subscriptions = GetMythicJSONArrayFromStruct(in.ConsumingContainer.Subscriptions)
-		_, err = database.DB.NamedExec(`UPDATE consuming_container SET 
-			container_running=:container_running, description=:description, deleted=:deleted,
-			type=:type, subscriptions=:subscriptions, semver=:semver
-			WHERE id=:id`, consumingContainer,
-		)
-		if err != nil {
-			logging.LogError(err, "Failed to update consuming container in database")
+		if !existing.ContainerRunning || existing.Deleted ||
+			existing.Description != consumingContainer.Description || existing.Type != consumingContainer.Type ||
+			existing.SemVer != consumingContainer.SemVer || !ptSyncJSONArrayEqual(existing.Subscriptions, consumingContainer.Subscriptions) {
+			_, err = database.DB.NamedExec(`UPDATE consuming_container SET
+				container_running=:container_running, description=:description, deleted=:deleted,
+				type=:type, subscriptions=:subscriptions, semver=:semver
+				WHERE id=:id`, consumingContainer,
+			)
+			if err != nil {
+				logging.LogError(err, "Failed to update consuming container in database")
+				return err
+			}
+		}
+	} else {
+		return fmt.Errorf("fetch consuming container for sync: %w", err)
+	}
+	if consumingContainer.Type == CONSUMING_SERVICES_TYPE_EVENTING {
+		if err := eventing.UpdateEventGroupConsumingContainersMappingByConsumingContainer(consumingContainer); err != nil {
 			return err
 		}
 	}
@@ -154,9 +169,6 @@ func consumingServicesSync(in ConsumingContainerSyncMessage) error {
 	go CreateAPITokenAndSendOnStartMessage(consumingContainer.Name)
 	if consumingContainer.Type == CONSUMING_SERVICES_TYPE_CHAT {
 		invalidateChatContainerCache(consumingContainer.ID)
-	} else if consumingContainer.Type == CONSUMING_SERVICES_TYPE_EVENTING {
-		// update eventgroup consumingcontainer mappings
-		eventing.UpdateEventGroupConsumingContainersMappingByConsumingContainer(consumingContainer)
 	}
 	return nil
 }

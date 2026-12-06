@@ -96,6 +96,7 @@ func processCustomBrowserSyncMessages(msg amqp.Delivery) interface{} {
 		response.Success = false
 		response.Error = fmt.Sprintf("Error: %v", err)
 		go SendAllOperationsMessage(fmt.Sprintf("Failed to sync %s - %s", custombrowserSyncMsg.CustomBrowser.Name, err.Error()), 0, custombrowserSyncMsg.CustomBrowser.Name, database.MESSAGE_LEVEL_INFO, true)
+		return response
 	}
 	// successfully synced
 	response.Success = true
@@ -151,6 +152,7 @@ func customBrowserSync(in CustomBrowserSyncMessage) error {
 			logging.LogError(err, "Failed to create new custom browser statement")
 			return err
 		}
+		defer statement.Close()
 		err = statement.Get(&customSyncBrowser.ID, customSyncBrowser)
 		if err != nil {
 			logging.LogError(err, "Failed to create new custom browser")
@@ -160,6 +162,7 @@ func customBrowserSync(in CustomBrowserSyncMessage) error {
 	} else if err == nil {
 		// the payload exists in the database, so we need to go down the track of updating/adding/removing information
 		logging.LogDebug("Found custom browser", "custom browser", customSyncBrowser)
+		existing := customSyncBrowser
 		customSyncBrowser.Author = in.CustomBrowser.Author
 		customSyncBrowser.ContainerRunning = true
 		customSyncBrowser.Description = in.CustomBrowser.Description
@@ -179,16 +182,18 @@ func customBrowserSync(in CustomBrowserSyncMessage) error {
 		customSyncBrowser.IndicatePartialListing = in.CustomBrowser.IndicatePartialListing
 		customSyncBrowser.ShowCurrentPath = in.CustomBrowser.ShowCurrentPath
 		customSyncBrowser.RowActions = GetMythicJSONArrayFromStruct(in.CustomBrowser.RowActions)
-		_, err = database.DB.NamedExec(`UPDATE custombrowser SET 
-			author=:author, container_running=:container_running, description=:description,deleted=:deleted, semver=:semver,
-			"type"=:type, columns=:columns, default_visible_columns=:default_visible_columns, export_function=:export_function,
-			extra_table_inputs=:extra_table_inputs, indicate_partial_listing=:indicate_partial_listing,
-			show_current_path=:show_current_path, row_actions=:row_actions, separator=:separator, display_name=:display_name
-			WHERE id=:id`, customSyncBrowser,
-		)
-		if err != nil {
-			logging.LogError(err, "Failed to update c2 profile in database")
-			return err
+		if !customBrowserUnchanged(existing, customSyncBrowser) {
+			_, err = database.DB.NamedExec(`UPDATE custombrowser SET
+				author=:author, container_running=:container_running, description=:description, deleted=:deleted, semver=:semver,
+				"type"=:type, columns=:columns, default_visible_columns=:default_visible_columns, export_function=:export_function,
+				extra_table_inputs=:extra_table_inputs, indicate_partial_listing=:indicate_partial_listing,
+				show_current_path=:show_current_path, row_actions=:row_actions, separator=:separator, display_name=:display_name
+				WHERE id=:id`, customSyncBrowser,
+			)
+			if err != nil {
+				logging.LogError(err, "Failed to update custom browser in database")
+				return err
+			}
 		}
 	} else {
 		logging.LogError(err, "failed to search for custom browsers")
@@ -201,4 +206,22 @@ func customBrowserSync(in CustomBrowserSyncMessage) error {
 	go CreateAPITokenAndSendOnStartMessage(customSyncBrowser.Name)
 	go updateCustomBrowserCache()
 	return nil
+}
+
+func customBrowserUnchanged(existing, desired databaseStructs.CustomBrowser) bool {
+	return existing.Author == desired.Author &&
+		existing.ContainerRunning == desired.ContainerRunning &&
+		existing.Description == desired.Description &&
+		existing.Deleted == desired.Deleted &&
+		existing.SemVer == desired.SemVer &&
+		existing.Type == desired.Type &&
+		existing.Separator == desired.Separator &&
+		existing.DisplayName == desired.DisplayName &&
+		existing.ExportFunction == desired.ExportFunction &&
+		existing.IndicatePartialListing == desired.IndicatePartialListing &&
+		existing.ShowCurrentPath == desired.ShowCurrentPath &&
+		ptSyncJSONArrayEqual(existing.Columns, desired.Columns) &&
+		ptSyncJSONArrayEqual(existing.DefaultVisibleColumns, desired.DefaultVisibleColumns) &&
+		ptSyncJSONArrayEqual(existing.ExtraTableInputs, desired.ExtraTableInputs) &&
+		ptSyncJSONArrayEqual(existing.RowActions, desired.RowActions)
 }

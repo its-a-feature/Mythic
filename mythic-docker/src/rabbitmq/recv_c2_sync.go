@@ -1,16 +1,18 @@
 package rabbitmq
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/its-a-feature/Mythic/authorization"
 	"github.com/its-a-feature/Mythic/database"
 	databaseStructs "github.com/its-a-feature/Mythic/database/structs"
 	"github.com/its-a-feature/Mythic/logging"
-	"github.com/its-a-feature/Mythic/utils"
+	"github.com/lib/pq"
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
@@ -137,7 +139,7 @@ func c2Sync(in C2SyncMessage) error {
 			in.Profile.Name, in.ContainerVersion, validContainerVersionMin, validContainerVersionMax))
 	}
 	err := database.DB.Get(&c2Profile, `SELECT * FROM c2profile WHERE "name"=$1`, in.Profile.Name)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		// this means we don't have the c2 profile, so we need to create it and all the associated components
 		newProfile = true
 		logging.LogDebug("Failed to find c2 profile, syncing new data", "c2_profile", c2Profile)
@@ -164,15 +166,17 @@ func c2Sync(in C2SyncMessage) error {
 			logging.LogError(err, "Failed to create new c2 profile statement")
 			return err
 		}
+		defer statement.Close()
 		err = statement.Get(&c2Profile.ID, c2Profile)
 		if err != nil {
 			logging.LogError(err, "Failed to create new c2 profile")
 			return err
 		}
 		logging.LogDebug("New c2 profile", "c2_profile", c2Profile)
-	} else {
+	} else if err == nil {
 		// the payload exists in the database, so we need to go down the track of updating/adding/removing information
 		logging.LogDebug("Found c2 profile", "c2_profile", c2Profile)
+		existing := c2Profile
 		c2Profile.Author = in.Profile.Author
 		c2Profile.ContainerRunning = true
 		c2Profile.IsP2p = in.Profile.IsP2p
@@ -186,15 +190,19 @@ func c2Sync(in C2SyncMessage) error {
 		} else {
 			c2Profile.HasLogo = false
 		}
-		_, err = database.DB.NamedExec(`UPDATE c2profile SET 
-			author=:author, container_running=:container_running, is_p2p=:is_p2p, is_server_routed=:is_server_routed, 
-			description=:description, running=:running, deleted=:deleted, has_logo=:has_logo, semver=:semver
-			WHERE id=:id`, c2Profile,
-		)
-		if err != nil {
-			logging.LogError(err, "Failed to update c2 profile in database")
-			return err
+		if existing != c2Profile {
+			_, err = database.DB.NamedExec(`UPDATE c2profile SET
+				author=:author, container_running=:container_running, is_p2p=:is_p2p, is_server_routed=:is_server_routed,
+				description=:description, running=:running, deleted=:deleted, has_logo=:has_logo, semver=:semver
+				WHERE id=:id`, c2Profile,
+			)
+			if err != nil {
+				logging.LogError(err, "Failed to update c2 profile in database")
+				return err
+			}
 		}
+	} else {
+		return fmt.Errorf("fetch C2 profile for sync: %w", err)
 	}
 	err = updateC2Parameters(in, c2Profile)
 	if err != nil {
@@ -218,143 +226,115 @@ func c2Sync(in C2SyncMessage) error {
 }
 
 func updateC2Parameters(in C2SyncMessage, c2Profile databaseStructs.C2profile) error {
-	// get all currently associated parameters for the c2 profile
-	// if a parameter is in the database but not in the sync message, delete it
-	// if a parameter is in the sync message, but not in the database, add it
-	// if a parameter is in both, update it
-	syncingParameters := in.Parameters
-	databaseParameters := []databaseStructs.C2profileparameters{}
-	updatedAndDeletedParameters := []string{}
-	err := database.DB.Select(&databaseParameters, `SELECT
-		*
-		FROM c2profileparameters
-		WHERE c2_profile_id = $1
-	`, c2Profile.ID)
-	if err != nil {
-		logging.LogError(err, "Failed to fetch c2 parameters for c2 profile when syncing")
-		return err
+	existing := []databaseStructs.C2profileparameters{}
+	if err := database.DB.Select(&existing, `SELECT * FROM c2profileparameters WHERE c2_profile_id = $1`, c2Profile.ID); err != nil {
+		return fmt.Errorf("fetch C2 profile parameters: %w", err)
 	}
-	for _, databaseParameter := range databaseParameters {
-		found := false
-		logging.LogDebug("Got row from c2profileparameters while syncing c2 profile", "row", databaseParameter)
-		for _, newParameter := range syncingParameters {
-			if newParameter.Name == databaseParameter.Name {
-				// we found a matching parameter name, update it
-				logging.LogDebug("Found matching newParameter.Name and databaseParameter.Name", "name", newParameter.Name)
-				updatedAndDeletedParameters = append(updatedAndDeletedParameters, databaseParameter.Name)
-				found = true
-				// update it
-				databaseParameter.Description = newParameter.Description
-				databaseParameter.Randomize = newParameter.Randomize
-				databaseParameter.FormatString = newParameter.FormatString
-				databaseParameter.ParameterType = newParameter.ParameterType
-				databaseParameter.Required = newParameter.Required
-				databaseParameter.VerifierRegex = newParameter.VerifierRegex
-				databaseParameter.Deleted = false
-				databaseParameter.IsCryptoType = newParameter.IsCryptoType
-				databaseParameter.UiPosition = newParameter.UIPosition
-				databaseParameter.ChoicesDisplayNames = GetMythicJSONTextFromStruct(newParameter.ChoicesDisplayNames)
-				databaseParameter.JSONStringSchema = GetMythicJSONTextFromStruct(newParameter.JSONStringSchema)
-				databaseParameter.DisplayName = newParameter.DisplayName
-				databaseParameter.DynamicQueryFunction = newParameter.DynamicQueryFunction
-				databaseParameter.GroupName = newParameter.GroupName
-				databaseParameter.HideConditions = GetMythicJSONArrayFromStruct(newParameter.HideConditions)
-				defaultVal, err := getSyncToDatabaseValueForDefaultValue(newParameter.ParameterType, newParameter.DefaultValue, newParameter.Choices)
-				if err != nil {
-					return err
-				}
-				databaseParameter.DefaultValue = defaultVal
-				choices, err := getSyncToDatabaseValueForChoices(newParameter.ParameterType, newParameter.Choices, newParameter.DictionaryChoices)
-				if err != nil {
-					logging.LogError(err, "Failed to call getSyncToDatabaseValueForChoices")
-					return err
-				}
-				databaseParameter.Choices = choices
-				_, err = database.DB.NamedExec(`UPDATE c2profileparameters SET 
-							description=:description, default_value=:default_value, randomize=:randomize, format_string=:format_string,
-							parameter_type=:parameter_type, required=:required, choices=:choices,
-							verifier_regex=:verifier_regex, deleted=:deleted, 
-							crypto_type=:crypto_type, ui_position=:ui_position,
-							choices_display_names=:choices_display_names, json_string_schema=:json_string_schema,
-							display_name=:display_name, dynamic_query_function=:dynamic_query_function,
-							group_name=:group_name, hide_conditions=:hide_conditions
-							WHERE id=:id`, databaseParameter,
-				)
-				if err != nil {
-					logging.LogError(err, "Failed to update c2 parameter in database", "c2_parameter", databaseParameter)
-				}
-			}
+	existingByName := make(map[string]databaseStructs.C2profileparameters, len(existing))
+	for _, row := range existing {
+		existingByName[row.Name] = row
+	}
+	desired := make([]databaseStructs.C2profileparameters, 0, len(in.Parameters))
+	indexByName := make(map[string]int, len(in.Parameters))
+	for _, parameter := range in.Parameters {
+		defaultValue, err := getSyncToDatabaseValueForDefaultValue(parameter.ParameterType, parameter.DefaultValue, parameter.Choices)
+		if err != nil {
+			return fmt.Errorf("C2 parameter %q default value: %w", parameter.Name, err)
 		}
-		if !found {
-			logging.LogDebug("Failed to find matching parameter name, deleting parameter", "parameter", databaseParameter)
-			updatedAndDeletedParameters = append(updatedAndDeletedParameters, databaseParameter.Name)
-			// we didn't see the current parameter in the syncingParameters from the agent container
-			// this means that it once existed, but shouldn't anymore - mark it as deleted
-			if _, err = database.DB.NamedExec("UPDATE c2profileparameters SET deleted=true WHERE id=:id", databaseParameter); err != nil {
-				logging.LogError(err, "Failed to mark c2 profile parameter as deleted")
+		choices, err := getSyncToDatabaseValueForChoices(parameter.ParameterType, parameter.Choices, parameter.DictionaryChoices)
+		if err != nil {
+			return fmt.Errorf("C2 parameter %q choices: %w", parameter.Name, err)
+		}
+		row := databaseStructs.C2profileparameters{
+			C2ProfileID:          c2Profile.ID,
+			Name:                 parameter.Name,
+			Description:          parameter.Description,
+			DefaultValue:         defaultValue,
+			Randomize:            parameter.Randomize,
+			FormatString:         parameter.FormatString,
+			ParameterType:        parameter.ParameterType,
+			Required:             parameter.Required,
+			VerifierRegex:        parameter.VerifierRegex,
+			IsCryptoType:         parameter.IsCryptoType,
+			Choices:              choices,
+			UiPosition:           parameter.UIPosition,
+			GroupName:            parameter.GroupName,
+			HideConditions:       GetMythicJSONArrayFromStruct(parameter.HideConditions),
+			DynamicQueryFunction: parameter.DynamicQueryFunction,
+			DisplayName:          parameter.DisplayName,
+			ChoicesDisplayNames:  GetMythicJSONTextFromStruct(parameter.ChoicesDisplayNames),
+			JSONStringSchema:     GetMythicJSONTextFromStruct(parameter.JSONStringSchema),
+		}
+		if index, ok := indexByName[row.Name]; ok {
+			// Existing parameters used the last definition; duplicate new rows failed.
+			if _, exists := existingByName[row.Name]; !exists {
+				return fmt.Errorf("duplicate new C2 parameter %q", row.Name)
 			}
+			desired[index] = row
+		} else {
+			indexByName[row.Name] = len(desired)
+			desired = append(desired, row)
 		}
 	}
-	// now that we've handled all the ones that should be updated or deleted, the rest should be added
-	for _, newParameter := range syncingParameters {
-		if utils.SliceContains(updatedAndDeletedParameters, newParameter.Name) {
-			// this means we've already deleted or updated this specific parameter group for this command, so it's not new
-			continue
+
+	deleteIDs := []int{}
+	for _, row := range existing {
+		if _, ok := indexByName[row.Name]; !ok && !row.Deleted {
+			deleteIDs = append(deleteIDs, row.ID)
 		}
-		// we have a new parameter group / command parameter to add in
-		databaseParameter := databaseStructs.C2profileparameters{
-			Name:          newParameter.Name,
-			Description:   newParameter.Description,
-			Randomize:     newParameter.Randomize,
-			FormatString:  newParameter.FormatString,
-			VerifierRegex: newParameter.VerifierRegex,
-			Deleted:       false,
-			IsCryptoType:  newParameter.IsCryptoType,
-			Required:      newParameter.Required,
-			ParameterType: newParameter.ParameterType,
-			C2ProfileID:   c2Profile.ID,
-			UiPosition:    newParameter.UIPosition,
+	}
+	if len(deleteIDs) > 0 {
+		if _, err := database.DB.Exec(`UPDATE c2profileparameters SET deleted = true WHERE id = ANY($1)`, pq.Array(deleteIDs)); err != nil {
+			return fmt.Errorf("mark C2 profile parameters as deleted: %w", err)
 		}
-		defaultVal, err := getSyncToDatabaseValueForDefaultValue(newParameter.ParameterType, newParameter.DefaultValue, newParameter.Choices)
+	}
+	changed := make([]databaseStructs.C2profileparameters, 0, len(desired))
+	for _, row := range desired {
+		if previous, exists := existingByName[row.Name]; !exists || !c2ParameterUnchanged(previous, row) {
+			changed = append(changed, row)
+		}
+	}
+	for batch := range slices.Chunk(changed, ptSyncBatchSize) {
+		_, err := database.DB.NamedExec(`INSERT INTO c2profileparameters
+			(name, c2_profile_id, description, default_value, randomize, format_string, parameter_type, required,
+			 verifier_regex, crypto_type, choices, ui_position, group_name, hide_conditions, dynamic_query_function,
+			 display_name, choices_display_names, json_string_schema, deleted)
+			VALUES (:name, :c2_profile_id, :description, :default_value, :randomize, :format_string, :parameter_type, :required,
+			 :verifier_regex, :crypto_type, :choices, :ui_position, :group_name, :hide_conditions, :dynamic_query_function,
+			 :display_name, :choices_display_names, :json_string_schema, false)
+			ON CONFLICT (c2_profile_id, name) DO UPDATE SET
+				description = EXCLUDED.description, default_value = EXCLUDED.default_value, randomize = EXCLUDED.randomize,
+				format_string = EXCLUDED.format_string, parameter_type = EXCLUDED.parameter_type, required = EXCLUDED.required,
+				verifier_regex = EXCLUDED.verifier_regex, crypto_type = EXCLUDED.crypto_type, choices = EXCLUDED.choices,
+				ui_position = EXCLUDED.ui_position, group_name = EXCLUDED.group_name, hide_conditions = EXCLUDED.hide_conditions,
+				dynamic_query_function = EXCLUDED.dynamic_query_function, display_name = EXCLUDED.display_name,
+				choices_display_names = EXCLUDED.choices_display_names, json_string_schema = EXCLUDED.json_string_schema,
+				deleted = false`, batch)
 		if err != nil {
-			return err
+			return fmt.Errorf("save C2 profile parameters: %w", err)
 		}
-		databaseParameter.DefaultValue = defaultVal
-		choices, err := getSyncToDatabaseValueForChoices(newParameter.ParameterType, newParameter.Choices, newParameter.DictionaryChoices)
-		if err != nil {
-			logging.LogError(err, "Failed to call getSyncToDatabaseValueForChoices")
-			return err
-		}
-		databaseParameter.Choices = choices
-		databaseParameter.ChoicesDisplayNames = GetMythicJSONTextFromStruct(newParameter.ChoicesDisplayNames)
-		databaseParameter.JSONStringSchema = GetMythicJSONTextFromStruct(newParameter.JSONStringSchema)
-		databaseParameter.DisplayName = newParameter.DisplayName
-		databaseParameter.DynamicQueryFunction = newParameter.DynamicQueryFunction
-		databaseParameter.GroupName = newParameter.GroupName
-		databaseParameter.HideConditions = GetMythicJSONArrayFromStruct(newParameter.HideConditions)
-		statement, err := database.DB.PrepareNamed(`INSERT INTO c2profileparameters 
-				("name",description,default_value,randomize,format_string,verifier_regex,deleted,
-				 crypto_type,required,parameter_type,c2_profile_id,choices, ui_position,
-				 choices_display_names,json_string_schema,display_name,dynamic_query_function,
-				 group_name,hide_conditions) 
-				VALUES (:name, :description, :default_value, :randomize, :format_string, :verifier_regex, :deleted,
-				:crypto_type, :required, :parameter_type, :c2_profile_id, :choices, :ui_position,
-				        :choices_display_names, :json_string_schema, :display_name, :dynamic_query_function,
-				        :group_name, :hide_conditions) 
-				RETURNING id`,
-		)
-		if err != nil {
-			logging.LogError(err, "Failed to create new c2 profile parameters statement when importing c2 profile")
-			return err
-		}
-		err = statement.Get(&databaseParameter.ID, databaseParameter)
-		if err != nil {
-			logging.LogError(err, "Failed to create new c2 profile parameter")
-			return err
-		}
-		logging.LogDebug("New c2 profile parameter", "c2_parameter", databaseParameter)
 	}
 	return nil
+}
+
+func c2ParameterUnchanged(existing, desired databaseStructs.C2profileparameters) bool {
+	return !existing.Deleted &&
+		existing.Description == desired.Description &&
+		existing.DefaultValue == desired.DefaultValue &&
+		existing.Randomize == desired.Randomize &&
+		existing.FormatString == desired.FormatString &&
+		existing.ParameterType == desired.ParameterType &&
+		existing.Required == desired.Required &&
+		existing.VerifierRegex == desired.VerifierRegex &&
+		existing.IsCryptoType == desired.IsCryptoType &&
+		ptSyncJSONArrayEqual(existing.Choices, desired.Choices) &&
+		existing.UiPosition == desired.UiPosition &&
+		existing.GroupName == desired.GroupName &&
+		ptSyncJSONArrayEqual(existing.HideConditions, desired.HideConditions) &&
+		existing.DynamicQueryFunction == desired.DynamicQueryFunction &&
+		existing.DisplayName == desired.DisplayName &&
+		ptSyncJSONTextEqual(existing.ChoicesDisplayNames, desired.ChoicesDisplayNames) &&
+		ptSyncJSONTextEqual(existing.JSONStringSchema, desired.JSONStringSchema)
 }
 
 func autoStartC2Profile(c2Profile databaseStructs.C2profile, startC2Only bool, authContext RabbitMQAuthContext) *C2StartServerMessageResponse {

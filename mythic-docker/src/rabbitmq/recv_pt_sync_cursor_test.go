@@ -67,7 +67,7 @@ func TestContainerSyncDrainsRowsBeforeWrites(t *testing.T) {
 		minWrites int64
 		run       func() error
 	}{
-		{"c2_parameters", 2, func() error {
+		{"c2_parameters", 1, func() error {
 			return updateC2Parameters(C2SyncMessage{}, databaseStructs.C2profile{ID: 1})
 		}},
 		{"build_parameters", 1, func() error {

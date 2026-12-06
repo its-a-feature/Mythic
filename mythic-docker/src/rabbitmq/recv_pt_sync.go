@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -458,9 +460,67 @@ func payloadTypeUnchanged(existing, desired databaseStructs.Payloadtype) bool {
 		existing.SupportedTranslationContainer == desired.SupportedTranslationContainer
 }
 
+func syncPayloadTypeDefinition(in PayloadType) (databaseStructs.Payloadtype, bool, error) {
+	var existing databaseStructs.Payloadtype
+	err := database.DB.Get(&existing, `SELECT * FROM payloadtype WHERE name = $1`, in.Name)
+	newPayloadType := errors.Is(err, sql.ErrNoRows)
+	if err != nil && !newPayloadType {
+		return existing, false, fmt.Errorf("fetch payload type for sync: %w", err)
+	}
+
+	desired := existing
+	applyPayloadTypeSyncFields(in, &desired)
+	desired.Deleted = false
+	if !newPayloadType && payloadTypeUnchanged(existing, desired) {
+		return desired, false, nil
+	}
+
+	query, args, err := database.DB.BindNamed(`INSERT INTO payloadtype
+		(name, author, container_running, file_extension, mythic_encrypts, note, supported_os,
+		 supports_dynamic_loading, wrapper, agent_type, message_format, command_augment_supported_agents,
+		 message_uuid_length, use_display_params_for_cli_history, c2_parameter_deviations, command_help_function,
+		 supports_multiple_c2_in_build, supports_multiple_c2_instances_in_build, supported_c2, semver,
+		 wrapper_payload_requirements, supported_translation_container, deleted)
+		VALUES (:name, :author, :container_running, :file_extension, :mythic_encrypts, :note, :supported_os,
+		 :supports_dynamic_loading, :wrapper, :agent_type, :message_format, :command_augment_supported_agents,
+		 :message_uuid_length, :use_display_params_for_cli_history, :c2_parameter_deviations, :command_help_function,
+		 :supports_multiple_c2_in_build, :supports_multiple_c2_instances_in_build, :supported_c2, :semver,
+		 :wrapper_payload_requirements, :supported_translation_container, false)
+		ON CONFLICT (name) DO UPDATE SET
+			author = EXCLUDED.author, container_running = EXCLUDED.container_running,
+			file_extension = EXCLUDED.file_extension, mythic_encrypts = EXCLUDED.mythic_encrypts,
+			note = EXCLUDED.note, supported_os = EXCLUDED.supported_os,
+			supports_dynamic_loading = EXCLUDED.supports_dynamic_loading, wrapper = EXCLUDED.wrapper,
+			agent_type = EXCLUDED.agent_type, message_format = EXCLUDED.message_format,
+			command_augment_supported_agents = EXCLUDED.command_augment_supported_agents,
+			message_uuid_length = EXCLUDED.message_uuid_length,
+			use_display_params_for_cli_history = EXCLUDED.use_display_params_for_cli_history,
+			c2_parameter_deviations = EXCLUDED.c2_parameter_deviations, command_help_function = EXCLUDED.command_help_function,
+			supports_multiple_c2_in_build = EXCLUDED.supports_multiple_c2_in_build,
+			supports_multiple_c2_instances_in_build = EXCLUDED.supports_multiple_c2_instances_in_build,
+			supported_c2 = EXCLUDED.supported_c2, semver = EXCLUDED.semver,
+			wrapper_payload_requirements = EXCLUDED.wrapper_payload_requirements,
+			supported_translation_container = EXCLUDED.supported_translation_container, deleted = false
+		RETURNING id, translation_container_id`, desired)
+	if err != nil {
+		return desired, false, fmt.Errorf("bind payload type sync parameters: %w", err)
+	}
+	if err := database.DB.Get(&desired, query, args...); err != nil {
+		return desired, false, fmt.Errorf("save payload type for sync: %w", err)
+	}
+	return desired, newPayloadType, nil
+}
+
+func syncPayloadTypeChildren(in PayloadTypeSyncMessage, payloadtype databaseStructs.Payloadtype) error {
+	return runSyncFuncsConcurrently([]func() error{
+		func() error { return updatePayloadTypeC2Profiles(in, payloadtype) },
+		func() error { return updatePayloadTypeCommands(in, payloadtype) },
+		func() error { return updatePayloadTypeBuildParameters(in, payloadtype) },
+		func() error { return updatePayloadBuildSteps(in, payloadtype) },
+	})
+}
+
 func payloadTypeSync(in PayloadTypeSyncMessage) error {
-	//logging.LogDebug("Received connection to PayloadTypeSync", "syncMessage", in)
-	payloadtype := databaseStructs.Payloadtype{}
 	if in.PayloadType.Name == "" {
 		logging.LogError(nil, "Can't have payload container with empty name - bad sync")
 		return errors.New("Can't have payload container with empty name - bad sync")
@@ -474,64 +534,14 @@ func payloadTypeSync(in PayloadTypeSyncMessage) error {
 	if err != nil {
 		return err
 	}
-	err = database.DB.Get(&payloadtype, `SELECT * FROM payloadtype WHERE "name"=$1`, in.PayloadType.Name)
-	if errors.Is(err, sql.ErrNoRows) {
-		// this means we don't have the payload, so we need to create it and all the associated components
-		logging.LogDebug("Failed to find payload type, syncing new data", "payload", payloadtype)
-		applyPayloadTypeSyncFields(in.PayloadType, &payloadtype)
-		statement, err := database.DB.PrepareNamed(`INSERT INTO payloadtype 
-			("name",author,container_running,file_extension,mythic_encrypts,note,supported_os,supports_dynamic_loading,wrapper,agent_type,message_format,command_augment_supported_agents,message_uuid_length,use_display_params_for_cli_history,
-			 c2_parameter_deviations, command_help_function, supports_multiple_c2_in_build, supports_multiple_c2_instances_in_build, supported_c2, semver, wrapper_payload_requirements, supported_translation_container)
-			VALUES (:name, :author, :container_running, :file_extension, :mythic_encrypts, :note, :supported_os, :supports_dynamic_loading, :wrapper,:agent_type, :message_format, :command_augment_supported_agents, :message_uuid_length, :use_display_params_for_cli_history,
-			        :c2_parameter_deviations, :command_help_function, :supports_multiple_c2_in_build, :supports_multiple_c2_instances_in_build, :supported_c2, :semver, :wrapper_payload_requirements, :supported_translation_container)
-			RETURNING id`,
-		)
-		if err != nil {
-			logging.LogError(err, "Failed to create new payloadtype statement")
-			return err
-		}
-		defer statement.Close()
-		err = statement.Get(&payloadtype.ID, payloadtype)
-		if err != nil {
-			logging.LogError(err, "Failed to create new payloadtype")
-			return err
-		}
-		// resync payloads that might support it
-		go reSyncPayloadTypes()
-
-	} else if err == nil {
-		// the payload exists in the database, so we need to go down the track of updating/adding/removing information
-		//logging.LogDebug("Found payload", "payload", payloadtype)
-		updated := payloadtype
-		applyPayloadTypeSyncFields(in.PayloadType, &updated)
-		updated.Deleted = false
-		if !payloadTypeUnchanged(payloadtype, updated) {
-			_, err = database.DB.NamedExec(`UPDATE payloadtype SET
-				author=:author, container_running=:container_running, file_extension=:file_extension, mythic_encrypts=:mythic_encrypts,
-				note=:note, supported_os=:supported_os, supports_dynamic_loading=:supports_dynamic_loading, wrapper=:wrapper, deleted=:deleted,
-				agent_type=:agent_type, message_format=:message_format, command_augment_supported_agents=:command_augment_supported_agents,
-				message_uuid_length=:message_uuid_length, use_display_params_for_cli_history=:use_display_params_for_cli_history,
-				c2_parameter_deviations=:c2_parameter_deviations, command_help_function=:command_help_function,
-				supports_multiple_c2_in_build=:supports_multiple_c2_in_build, supports_multiple_c2_instances_in_build=:supports_multiple_c2_instances_in_build,
-				supported_c2=:supported_c2, semver=:semver, wrapper_payload_requirements=:wrapper_payload_requirements, supported_translation_container=:supported_translation_container
-				WHERE id=:id`, updated,
-			)
-			if err != nil {
-				logging.LogError(err, "Failed to update payloadtype in database")
-				return err
-			}
-		}
-		payloadtype = updated
-	} else {
-		logging.LogError(err, "Failed to fetch payloadtype in database while syncing")
+	payloadtype, newPayloadType, err := syncPayloadTypeDefinition(in.PayloadType)
+	if err != nil {
 		return err
 	}
-	if err := runSyncFuncsConcurrently([]func() error{
-		func() error { return updatePayloadTypeC2Profiles(in, payloadtype) },
-		func() error { return updatePayloadTypeCommands(in, payloadtype) },
-		func() error { return updatePayloadTypeBuildParameters(in, payloadtype) },
-		func() error { return updatePayloadBuildSteps(in, payloadtype) },
-	}); err != nil {
+	if newPayloadType {
+		go reSyncPayloadTypes()
+	}
+	if err := syncPayloadTypeChildren(in, payloadtype); err != nil {
 		return err
 	}
 	err = saveContainerIcons(in.PayloadType.Name, in.PayloadType.AgentIcon, in.PayloadType.DarkModeAgentIcon)
@@ -633,198 +643,69 @@ func buildParameterUnchanged(existing, desired databaseStructs.Buildparameter) b
 		existing.DisplayName == desired.DisplayName
 }
 
-func batchUpdateBuildParameters(params []databaseStructs.Buildparameter) error {
-	for start := 0; start < len(params); start += ptSyncBatchSize {
-		end := start + ptSyncBatchSize
-		if end > len(params) {
-			end = len(params)
-		}
-		chunk := params[start:end]
-		var sb strings.Builder
-		sb.WriteString(`UPDATE buildparameter AS bp SET
-			description = v.description, default_value = v.default_value, choices = v.choices,
-			parameter_type = v.parameter_type, required = v.required, randomize = v.randomize,
-			verifier_regex = v.verifier_regex, deleted = v.deleted, format_string = v.format_string,
-			crypto_type = v.crypto_type, group_name = v.group_name, supported_os = v.supported_os,
-			hide_conditions = v.hide_conditions, ui_position = v.ui_position, dynamic_query_function = v.dynamic_query_function,
-			choices_display_names = v.choices_display_names, json_string_schema = v.json_string_schema, display_name = v.display_name
-			FROM (VALUES `)
-		args := make([]interface{}, 0, len(chunk)*19)
-		for i, p := range chunk {
-			choicesStr, err := ptSyncJSONArrayDBString(p.Choices)
-			if err != nil {
-				return err
-			}
-			supportedOSStr, err := ptSyncJSONArrayDBString(p.SupportedOS)
-			if err != nil {
-				return err
-			}
-			hideConditionsStr, err := ptSyncJSONArrayDBString(p.HideConditions)
-			if err != nil {
-				return err
-			}
-			choicesDisplayNamesStr, err := ptSyncJSONTextDBString(p.ChoicesDisplayNames)
-			if err != nil {
-				return err
-			}
-			jsonStringSchemaStr, err := ptSyncJSONTextDBString(p.JSONStringSchema)
-			if err != nil {
-				return err
-			}
-			if i > 0 {
-				sb.WriteString(",")
-			}
-			base := i*19 + 1
-			fmt.Fprintf(&sb,
-				"($%d::integer,$%d::text,$%d::text,$%d::jsonb,$%d::text,$%d::boolean,$%d::boolean,$%d::text,$%d::boolean,$%d::text,$%d::boolean,$%d::text,$%d::jsonb,$%d::jsonb,$%d::integer,$%d::text,$%d::jsonb,$%d::jsonb,$%d::text)",
-				base, base+1, base+2, base+3, base+4, base+5, base+6, base+7,
-				base+8, base+9, base+10, base+11, base+12, base+13, base+14, base+15,
-				base+16, base+17, base+18,
-			)
-			args = append(args,
-				p.ID, p.Description, p.DefaultValue, choicesStr,
-				p.ParameterType, p.Required, p.Randomize, p.VerifierRegex,
-				p.Deleted, p.FormatString, p.IsCryptoType, p.GroupName,
-				supportedOSStr, hideConditionsStr, p.UiPosition, p.DynamicQueryFunction,
-				choicesDisplayNamesStr, jsonStringSchemaStr, p.DisplayName,
-			)
-		}
-		sb.WriteString(`) AS v(id, description, default_value, choices, parameter_type, required, randomize, verifier_regex, deleted, format_string, crypto_type, group_name, supported_os, hide_conditions, ui_position, dynamic_query_function, choices_display_names, json_string_schema, display_name)
-			WHERE bp.id = v.id`)
-		if _, err := database.DB.Exec(sb.String(), args...); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func batchInsertBuildParameters(params []databaseStructs.Buildparameter) error {
-	for start := 0; start < len(params); start += ptSyncBatchSize {
-		end := start + ptSyncBatchSize
-		if end > len(params) {
-			end = len(params)
-		}
-		chunk := params[start:end]
-		var sb strings.Builder
-		sb.WriteString(`INSERT INTO buildparameter
-			(name, description, default_value, verifier_regex, deleted,
-			 required, parameter_type, payload_type_id, choices, crypto_type, randomize, format_string,
-			 group_name, supported_os, hide_conditions, ui_position, dynamic_query_function,
-			 choices_display_names, json_string_schema, display_name)
-			VALUES `)
-		args := make([]interface{}, 0, len(chunk)*20)
-		for i, p := range chunk {
-			choicesStr, err := ptSyncJSONArrayDBString(p.Choices)
-			if err != nil {
-				return err
-			}
-			supportedOSStr, err := ptSyncJSONArrayDBString(p.SupportedOS)
-			if err != nil {
-				return err
-			}
-			hideConditionsStr, err := ptSyncJSONArrayDBString(p.HideConditions)
-			if err != nil {
-				return err
-			}
-			choicesDisplayNamesStr, err := ptSyncJSONTextDBString(p.ChoicesDisplayNames)
-			if err != nil {
-				return err
-			}
-			jsonStringSchemaStr, err := ptSyncJSONTextDBString(p.JSONStringSchema)
-			if err != nil {
-				return err
-			}
-			if i > 0 {
-				sb.WriteString(",")
-			}
-			base := i*20 + 1
-			fmt.Fprintf(&sb,
-				"($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)",
-				base, base+1, base+2, base+3, base+4, base+5, base+6, base+7, base+8, base+9,
-				base+10, base+11, base+12, base+13, base+14, base+15, base+16, base+17, base+18, base+19,
-			)
-			args = append(args,
-				p.Name, p.Description, p.DefaultValue, p.VerifierRegex, p.Deleted,
-				p.Required, p.ParameterType, p.PayloadTypeID, choicesStr, p.IsCryptoType, p.Randomize, p.FormatString,
-				p.GroupName, supportedOSStr, hideConditionsStr, p.UiPosition, p.DynamicQueryFunction,
-				choicesDisplayNamesStr, jsonStringSchemaStr, p.DisplayName,
-			)
-		}
-		if _, err := database.DB.Exec(sb.String(), args...); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func updatePayloadTypeBuildParameters(in PayloadTypeSyncMessage, payloadtype databaseStructs.Payloadtype) error {
-	// get all currently associated parameters for the payload build parameter
-	// if a parameter is in the database but not in the sync message, delete it
-	// if a parameter is in the sync message, but not in the database, add it
-	// if a parameter is in both, update it
 	buildParameterMutex.Lock()
 	defer buildParameterMutex.Unlock()
-	syncingParameters := in.PayloadType.BuildParameters
-	existingParams := []databaseStructs.Buildparameter{}
-	if err := database.DB.Select(&existingParams, `SELECT * FROM buildparameter WHERE payload_type_id = $1`, payloadtype.ID); err != nil {
-		logging.LogError(err, "Failed to fetch build parameters for payloadtype when syncing")
-		return err
+
+	var existing []databaseStructs.Buildparameter
+	if err := database.DB.Select(&existing, `SELECT * FROM buildparameter WHERE payload_type_id = $1`, payloadtype.ID); err != nil {
+		return fmt.Errorf("fetch build parameters for payload type sync: %w", err)
 	}
-	syncByName := make(map[string]BuildParameter, len(syncingParameters))
-	for _, p := range syncingParameters {
-		if _, exists := syncByName[p.Name]; !exists {
-			syncByName[p.Name] = p
-		}
+	existingByName := make(map[string]databaseStructs.Buildparameter, len(existing))
+	for _, row := range existing {
+		existingByName[row.Name] = row
 	}
-	seenNames := make(map[string]bool, len(existingParams))
-	paramsToUpdate := []databaseStructs.Buildparameter{}
-	deleteIDs := []int{}
-	for _, dbParam := range existingParams {
-		if newParameter, ok := syncByName[dbParam.Name]; ok && !seenNames[dbParam.Name] {
-			seenNames[dbParam.Name] = true
-			desired, err := buildBuildParameterRow(newParameter, payloadtype.ID, dbParam.ID)
-			if err != nil {
-				logging.LogError(err, "Failed to prepare build parameter for update", "name", newParameter.Name)
-				return err
-			}
-			if !buildParameterUnchanged(dbParam, desired) {
-				paramsToUpdate = append(paramsToUpdate, desired)
-			}
-		} else {
-			seenNames[dbParam.Name] = true
-			if !dbParam.Deleted {
-				deleteIDs = append(deleteIDs, dbParam.ID)
-			}
-		}
-	}
-	paramsToInsert := []databaseStructs.Buildparameter{}
-	for _, newParameter := range syncingParameters {
-		if seenNames[newParameter.Name] {
+
+	changed := make([]databaseStructs.Buildparameter, 0, len(in.PayloadType.BuildParameters))
+	seenNames := make(map[string]bool, len(in.PayloadType.BuildParameters))
+	for _, parameter := range in.PayloadType.BuildParameters {
+		// Keep the first definition for each name, as for existing parameters.
+		if seenNames[parameter.Name] {
 			continue
 		}
-		desired, err := buildBuildParameterRow(newParameter, payloadtype.ID, 0)
+		seenNames[parameter.Name] = true
+
+		previous, exists := existingByName[parameter.Name]
+		desired, err := buildBuildParameterRow(parameter, payloadtype.ID, previous.ID)
 		if err != nil {
-			logging.LogError(err, "Failed to prepare brand new build parameter", "name", newParameter.Name)
-			return err
+			return fmt.Errorf("prepare build parameter %q: %w", parameter.Name, err)
 		}
-		paramsToInsert = append(paramsToInsert, desired)
+		if !exists || !buildParameterUnchanged(previous, desired) {
+			changed = append(changed, desired)
+		}
+	}
+
+	var deleteIDs []int
+	for _, row := range existing {
+		if !seenNames[row.Name] && !row.Deleted {
+			deleteIDs = append(deleteIDs, row.ID)
+		}
 	}
 	if len(deleteIDs) > 0 {
-		if _, err := database.DB.Exec(`UPDATE buildparameter SET deleted=true WHERE id = ANY($1)`, pq.Array(deleteIDs)); err != nil {
-			logging.LogError(err, "Failed to mark build parameters as deleted")
-			return err
+		if _, err := database.DB.Exec(`UPDATE buildparameter SET deleted = true WHERE id = ANY($1)`, pq.Array(deleteIDs)); err != nil {
+			return fmt.Errorf("mark build parameters as deleted: %w", err)
 		}
 	}
-	if len(paramsToUpdate) > 0 {
-		if err := batchUpdateBuildParameters(paramsToUpdate); err != nil {
-			logging.LogError(err, "Failed to batch update build parameters in database")
-			return err
-		}
-	}
-	if len(paramsToInsert) > 0 {
-		if err := batchInsertBuildParameters(paramsToInsert); err != nil {
-			logging.LogError(err, "Failed to batch insert build parameters")
-			return err
+
+	for batch := range slices.Chunk(changed, ptSyncBatchSize) {
+		_, err := database.DB.NamedExec(`INSERT INTO buildparameter
+			(name, description, default_value, verifier_regex, deleted, required, parameter_type, payload_type_id,
+			 choices, crypto_type, randomize, format_string, group_name, supported_os, hide_conditions, ui_position,
+			 dynamic_query_function, choices_display_names, json_string_schema, display_name)
+			VALUES (:name, :description, :default_value, :verifier_regex, false, :required, :parameter_type, :payload_type_id,
+			 :choices, :crypto_type, :randomize, :format_string, :group_name, :supported_os, :hide_conditions, :ui_position,
+			 :dynamic_query_function, :choices_display_names, :json_string_schema, :display_name)
+			ON CONFLICT (payload_type_id, name) DO UPDATE SET
+				description = EXCLUDED.description, default_value = EXCLUDED.default_value,
+				verifier_regex = EXCLUDED.verifier_regex, deleted = false, required = EXCLUDED.required,
+				parameter_type = EXCLUDED.parameter_type, choices = EXCLUDED.choices, crypto_type = EXCLUDED.crypto_type,
+				randomize = EXCLUDED.randomize, format_string = EXCLUDED.format_string, group_name = EXCLUDED.group_name,
+				supported_os = EXCLUDED.supported_os, hide_conditions = EXCLUDED.hide_conditions,
+				ui_position = EXCLUDED.ui_position, dynamic_query_function = EXCLUDED.dynamic_query_function,
+				choices_display_names = EXCLUDED.choices_display_names, json_string_schema = EXCLUDED.json_string_schema,
+				display_name = EXCLUDED.display_name`, batch)
+		if err != nil {
+			return fmt.Errorf("save build parameters for payload type sync: %w", err)
 		}
 	}
 	return nil
@@ -963,24 +844,20 @@ type cmdParamKey struct {
 }
 
 func buildCommandAttributes(attrs CommandAttribute) databaseStructs.MythicJSONText {
-	supportedOS := attrs.SupportedOS
-	if len(supportedOS) == 0 {
-		supportedOS = make([]string, 0)
+	if attrs.SupportedOS == nil {
+		attrs.SupportedOS = []string{}
 	}
-	filterByBuildParam := attrs.FilterCommandAvailabilityByAgentBuildParameters
-	if len(filterByBuildParam) == 0 {
-		filterByBuildParam = make(map[string]string)
+	if attrs.FilterCommandAvailabilityByAgentBuildParameters == nil {
+		attrs.FilterCommandAvailabilityByAgentBuildParameters = map[string]string{}
 	}
-	attributes := map[string]interface{}{
-		"supported_os":              supportedOS,
+	attributes := map[string]any{
+		"supported_os":              attrs.SupportedOS,
 		"builtin":                   attrs.CommandIsBuiltin,
 		"suggested_command":         attrs.CommandIsSuggested,
 		"load_only":                 attrs.CommandCanOnlyBeLoadedLater,
-		"filter_by_build_parameter": filterByBuildParam,
+		"filter_by_build_parameter": attrs.FilterCommandAvailabilityByAgentBuildParameters,
 	}
-	for k, v := range attrs.AdditionalAttributes {
-		attributes[k] = v
-	}
+	maps.Copy(attributes, attrs.AdditionalAttributes)
 	return GetMythicJSONTextFromStruct(attributes)
 }
 
@@ -1013,112 +890,45 @@ func commandUnchanged(existing, desired databaseStructs.Command) bool {
 		existing.ScriptOnly == desired.ScriptOnly
 }
 
-func batchUpdateCommands(cmds []databaseStructs.Command) error {
-	for start := 0; start < len(cmds); start += ptSyncBatchSize {
-		end := start + ptSyncBatchSize
-		if end > len(cmds) {
-			end = len(cmds)
-		}
-		chunk := cmds[start:end]
-		var sb strings.Builder
-		sb.WriteString(`UPDATE command AS c SET
-			needs_admin = v.needs_admin, help_cmd = v.help_cmd, description = v.description,
-			"version" = v.version, attributes = v.attributes, supported_ui_features = v.supported_ui_features,
-			author = v.author, deleted = v.deleted, script_only = v.script_only
-			FROM (VALUES `)
-		args := make([]interface{}, 0, len(chunk)*10)
-		for i, cmd := range chunk {
-			attrsStr, err := ptSyncJSONTextDBString(cmd.Attributes)
-			if err != nil {
-				return err
-			}
-			featuresStr, err := ptSyncJSONArrayDBString(cmd.SupportedUiFeatures)
-			if err != nil {
-				return err
-			}
-			if i > 0 {
-				sb.WriteString(",")
-			}
-			base := i*10 + 1
-			fmt.Fprintf(&sb,
-				"($%d::integer,$%d::boolean,$%d::text,$%d::text,$%d::integer,$%d::jsonb,$%d::jsonb,$%d::text,$%d::boolean,$%d::boolean)",
-				base, base+1, base+2, base+3, base+4, base+5, base+6, base+7, base+8, base+9,
-			)
-			args = append(args,
-				cmd.ID, cmd.NeedsAdmin, cmd.HelpCmd, cmd.Description,
-				cmd.Version, attrsStr, featuresStr, cmd.Author, cmd.Deleted, cmd.ScriptOnly,
-			)
-		}
-		sb.WriteString(`) AS v(id, needs_admin, help_cmd, description, version, attributes, supported_ui_features, author, deleted, script_only)
-			WHERE c.id = v.id`)
-		if _, err := database.DB.Exec(sb.String(), args...); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func batchInsertCommands(pairs []syncedCommandPair) error {
-	for start := 0; start < len(pairs); start += ptSyncBatchSize {
-		end := start + ptSyncBatchSize
-		if end > len(pairs) {
-			end = len(pairs)
-		}
-		chunk := pairs[start:end]
-		var sb strings.Builder
-		sb.WriteString(`INSERT INTO command
-			(cmd, needs_admin, help_cmd, description, payload_type_id, "version", supported_ui_features, author, deleted, script_only, attributes)
-			VALUES `)
-		args := make([]interface{}, 0, len(chunk)*11)
-		idxByCmd := make(map[string]int, len(chunk))
-		for i, pair := range chunk {
-			cmd := pair.dbCmd
-			featuresStr, err := ptSyncJSONArrayDBString(cmd.SupportedUiFeatures)
-			if err != nil {
-				return err
-			}
-			attrsStr, err := ptSyncJSONTextDBString(cmd.Attributes)
-			if err != nil {
-				return err
-			}
-			if i > 0 {
-				sb.WriteString(",")
-			}
-			base := i*11 + 1
-			fmt.Fprintf(&sb,
-				"($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)",
-				base, base+1, base+2, base+3, base+4, base+5, base+6, base+7, base+8, base+9, base+10,
-			)
-			args = append(args,
-				cmd.Cmd, cmd.NeedsAdmin, cmd.HelpCmd, cmd.Description,
-				cmd.PayloadTypeID, cmd.Version, featuresStr, cmd.Author,
-				cmd.Deleted, cmd.ScriptOnly, attrsStr,
-			)
-			idxByCmd[cmd.Cmd] = start + i
-		}
-		sb.WriteString(` RETURNING id, cmd`)
-		rows, err := database.DB.Queryx(sb.String(), args...)
+func batchUpsertCommands(commands []databaseStructs.Command) (map[string]int, error) {
+	idsByName := make(map[string]int, len(commands))
+	for batch := range slices.Chunk(commands, ptSyncBatchSize) {
+		rows, err := database.DB.NamedQuery(`INSERT INTO command
+			(cmd, payload_type_id, needs_admin, help_cmd, description, "version",
+			 supported_ui_features, author, deleted, script_only, attributes)
+			VALUES (:cmd, :payload_type_id, :needs_admin, :help_cmd, :description, :version,
+			 :supported_ui_features, :author, false, :script_only, :attributes)
+			ON CONFLICT (cmd, payload_type_id) DO UPDATE SET
+				needs_admin = EXCLUDED.needs_admin, help_cmd = EXCLUDED.help_cmd,
+				description = EXCLUDED.description, "version" = EXCLUDED."version",
+				supported_ui_features = EXCLUDED.supported_ui_features, author = EXCLUDED.author,
+				deleted = false, script_only = EXCLUDED.script_only, attributes = EXCLUDED.attributes
+			RETURNING id, cmd`, batch)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for rows.Next() {
 			var id int
-			var cmdName string
-			if err := rows.Scan(&id, &cmdName); err != nil {
+			var name string
+			err = rows.Scan(&id, &name)
+			if err != nil {
 				rows.Close()
-				return err
+				return nil, err
 			}
-			if idx, ok := idxByCmd[cmdName]; ok {
-				pairs[idx].dbCmd.ID = id
-			}
+			idsByName[name] = id
 		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return err
-		}
+		err = rows.Err()
 		rows.Close()
+		if err != nil {
+			return nil, err
+		}
 	}
-	return nil
+	for _, command := range commands {
+		if _, ok := idsByName[command.Cmd]; !ok {
+			return nil, fmt.Errorf("upsert did not return an ID for command %q", command.Cmd)
+		}
+	}
+	return idsByName, nil
 }
 
 func buildCommandParameterRow(newParameter CommandParameter, newParameterGroup ParameterGroupInfo, commandID int, id int) (databaseStructs.Commandparameters, error) {
@@ -1131,7 +941,7 @@ func buildCommandParameterRow(newParameter CommandParameter, newParameterGroup P
 		displayName = newParameter.Name
 	}
 	filterAttrs := newParameter.FilterCommandChoicesByCommandAttributes
-	if len(filterAttrs) == 0 {
+	if filterAttrs == nil {
 		filterAttrs = make(map[string]string)
 	}
 	row := databaseStructs.Commandparameters{
@@ -1147,7 +957,7 @@ func buildCommandParameterRow(newParameter CommandParameter, newParameterGroup P
 		ChoicesAreLoadedCommands:        newParameter.ChoicesAreLoadedCommands,
 		Required:                        newParameterGroup.ParameterIsRequired,
 		UiPosition:                      int(newParameterGroup.UIModalPosition),
-		Type:                            string(newParameter.ParameterType),
+		Type:                            newParameter.ParameterType,
 		ParameterGroupName:              newParameterGroup.GroupName,
 		CommandID:                       commandID,
 		DynamicQueryFunction:            newParameter.DynamicQueryFunctionName,
@@ -1182,133 +992,9 @@ func commandParameterUnchanged(existing, desired databaseStructs.Commandparamete
 		existing.VerifierRegex == desired.VerifierRegex
 }
 
-func batchUpdateCommandParameters(params []databaseStructs.Commandparameters) error {
-	for start := 0; start < len(params); start += ptSyncBatchSize {
-		end := start + ptSyncBatchSize
-		if end > len(params) {
-			end = len(params)
-		}
-		chunk := params[start:end]
-		var sb strings.Builder
-		sb.WriteString(`UPDATE commandparameters AS cp SET
-			cli_name = v.cli_name, display_name = v.display_name, description = v.description,
-			choices = v.choices, default_value = v.default_value, supported_agents = v.supported_agents,
-			supported_agent_build_parameters = v.supported_agent_build_parameters,
-			choices_are_all_commands = v.choices_are_all_commands, choices_are_loaded_commands = v.choices_are_loaded_commands,
-			choice_filter_by_command_attributes = v.choice_filter_by_command_attributes,
-			dynamic_query_function = v.dynamic_query_function, required = v.required, ui_position = v.ui_position,
-			"type" = v.type, limit_credentials_by_type = v.limit_credentials_by_type, verifier_regex = v.verifier_regex
-			FROM (VALUES `)
-		args := make([]interface{}, 0, len(chunk)*17)
-		for i, p := range chunk {
-			choicesStr, err := ptSyncJSONArrayDBString(p.Choices)
-			if err != nil {
-				return err
-			}
-			supportedAgentsStr, err := ptSyncJSONArrayDBString(p.SupportedAgents)
-			if err != nil {
-				return err
-			}
-			supportedBuildParamsStr, err := ptSyncJSONTextDBString(p.SupportedAgentBuildParameters)
-			if err != nil {
-				return err
-			}
-			choiceFilterStr, err := ptSyncJSONTextDBString(p.ChoiceFilterByCommandAttributes)
-			if err != nil {
-				return err
-			}
-			limitCredsStr, err := ptSyncJSONArrayDBString(p.LimitCredentialsByType)
-			if err != nil {
-				return err
-			}
-			if i > 0 {
-				sb.WriteString(",")
-			}
-			base := i*17 + 1
-			fmt.Fprintf(&sb,
-				"($%d::integer,$%d::text,$%d::text,$%d::text,$%d::jsonb,$%d::text,$%d::jsonb,$%d::jsonb,$%d::boolean,$%d::boolean,$%d::jsonb,$%d::text,$%d::boolean,$%d::integer,$%d::text,$%d::jsonb,$%d::text)",
-				base, base+1, base+2, base+3, base+4, base+5, base+6, base+7, base+8,
-				base+9, base+10, base+11, base+12, base+13, base+14, base+15, base+16,
-			)
-			args = append(args,
-				p.ID, p.CliName, p.DisplayName, p.Description,
-				choicesStr, p.DefaultValue, supportedAgentsStr, supportedBuildParamsStr,
-				p.ChoicesAreAllCommands, p.ChoicesAreLoadedCommands, choiceFilterStr,
-				p.DynamicQueryFunction, p.Required, p.UiPosition, p.Type, limitCredsStr, p.VerifierRegex,
-			)
-		}
-		sb.WriteString(`) AS v(id, cli_name, display_name, description, choices, default_value, supported_agents, supported_agent_build_parameters, choices_are_all_commands, choices_are_loaded_commands, choice_filter_by_command_attributes, dynamic_query_function, required, ui_position, type, limit_credentials_by_type, verifier_regex)
-			WHERE cp.id = v.id`)
-		if _, err := database.DB.Exec(sb.String(), args...); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func batchInsertCommandParameters(params []databaseStructs.Commandparameters) error {
-	for start := 0; start < len(params); start += ptSyncBatchSize {
-		end := start + ptSyncBatchSize
-		if end > len(params) {
-			end = len(params)
-		}
-		chunk := params[start:end]
-		var sb strings.Builder
-		sb.WriteString(`INSERT INTO commandparameters
-			("name", display_name, cli_name, description, command_id, choices, default_value, supported_agents, choices_are_all_commands,
-			 choices_are_loaded_commands, required, ui_position, "type", choice_filter_by_command_attributes, dynamic_query_function, supported_agent_build_parameters, parameter_group_name,
-			 limit_credentials_by_type, verifier_regex)
-			VALUES `)
-		args := make([]interface{}, 0, len(chunk)*19)
-		for i, p := range chunk {
-			choicesStr, err := ptSyncJSONArrayDBString(p.Choices)
-			if err != nil {
-				return err
-			}
-			supportedAgentsStr, err := ptSyncJSONArrayDBString(p.SupportedAgents)
-			if err != nil {
-				return err
-			}
-			choiceFilterStr, err := ptSyncJSONTextDBString(p.ChoiceFilterByCommandAttributes)
-			if err != nil {
-				return err
-			}
-			supportedBuildParamsStr, err := ptSyncJSONTextDBString(p.SupportedAgentBuildParameters)
-			if err != nil {
-				return err
-			}
-			limitCredsStr, err := ptSyncJSONArrayDBString(p.LimitCredentialsByType)
-			if err != nil {
-				return err
-			}
-			if i > 0 {
-				sb.WriteString(",")
-			}
-			base := i*19 + 1
-			fmt.Fprintf(&sb,
-				"($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)",
-				base, base+1, base+2, base+3, base+4, base+5, base+6, base+7, base+8, base+9,
-				base+10, base+11, base+12, base+13, base+14, base+15, base+16, base+17, base+18,
-			)
-			args = append(args,
-				p.Name, p.DisplayName, p.CliName, p.Description, p.CommandID,
-				choicesStr, p.DefaultValue, supportedAgentsStr, p.ChoicesAreAllCommands,
-				p.ChoicesAreLoadedCommands, p.Required, p.UiPosition, p.Type,
-				choiceFilterStr, p.DynamicQueryFunction, supportedBuildParamsStr, p.ParameterGroupName,
-				limitCredsStr, p.VerifierRegex,
-			)
-		}
-		if _, err := database.DB.Exec(sb.String(), args...); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func syncAllCommandParameters(syncedCommands []syncedCommandPair, paramsByCmdID map[int][]databaseStructs.Commandparameters) error {
-	deleteIDs := []int{}
-	toUpdate := []databaseStructs.Commandparameters{}
-	toInsert := []databaseStructs.Commandparameters{}
+	var deleteIDs []int
+	var changed []databaseStructs.Commandparameters
 	for _, pair := range syncedCommands {
 		existingParams := paramsByCmdID[pair.dbCmd.ID]
 		syncParamsByKey := make(map[cmdParamKey]struct {
@@ -1334,24 +1020,30 @@ func syncAllCommandParameters(syncedCommands []syncedCommandPair, paramsByCmdID 
 					return err
 				}
 				if !commandParameterUnchanged(dbParam, desired) {
-					toUpdate = append(toUpdate, desired)
+					changed = append(changed, desired)
 				}
 			} else {
 				deleteIDs = append(deleteIDs, dbParam.ID)
 			}
 		}
+		seenNewKeys := make(map[cmdParamKey]bool)
 		for _, newParam := range pair.syncCmd.CommandParameters {
 			for _, newGroup := range newParam.ParameterGroupInformation {
 				key := cmdParamKey{name: newParam.Name, groupName: newGroup.GroupName}
 				if matchedKeys[key] {
 					continue
 				}
+				if seenNewKeys[key] {
+					return fmt.Errorf("duplicate new parameter %q in group %q for command %q",
+						newParam.Name, newGroup.GroupName, pair.syncCmd.Name)
+				}
+				seenNewKeys[key] = true
 				desired, err := buildCommandParameterRow(newParam, newGroup, pair.dbCmd.ID, 0)
 				if err != nil {
 					logging.LogError(err, "Failed to getSyncToDatabaseValueForDefaultValue for brand new command parameter", "newParameter", newParam)
 					return err
 				}
-				toInsert = append(toInsert, desired)
+				changed = append(changed, desired)
 			}
 		}
 	}
@@ -1360,107 +1052,54 @@ func syncAllCommandParameters(syncedCommands []syncedCommandPair, paramsByCmdID 
 			logging.LogError(err, "Failed to delete commandparameter mappings")
 		}
 	}
-	if len(toUpdate) > 0 {
-		if err := batchUpdateCommandParameters(toUpdate); err != nil {
-			logging.LogError(err, "Failed to batch update command parameters in database")
-			return err
-		}
-	}
-	if len(toInsert) > 0 {
-		if err := batchInsertCommandParameters(toInsert); err != nil {
-			logging.LogError(err, "Failed to batch insert command parameters")
-			return err
-		}
-	}
-	return nil
-}
-
-func batchUpdateBaseBrowserScripts(scripts []databaseStructs.Browserscript) error {
-	for start := 0; start < len(scripts); start += ptSyncBatchSize {
-		end := start + ptSyncBatchSize
-		if end > len(scripts) {
-			end = len(scripts)
-		}
-		chunk := scripts[start:end]
-		var sb strings.Builder
-		sb.WriteString(`UPDATE browserscript AS b SET
-			container_version = v.container_version,
-			container_version_author = v.container_version_author
-			FROM (VALUES `)
-		args := make([]interface{}, 0, len(chunk)*3)
-		for i, s := range chunk {
-			if i > 0 {
-				sb.WriteString(",")
-			}
-			base := i*3 + 1
-			fmt.Fprintf(&sb, "($%d::integer,$%d::text,$%d::text)", base, base+1, base+2)
-			args = append(args, s.ID, s.ContainerVersion, s.ContainerVersionAuthor)
-		}
-		sb.WriteString(`) AS v(id, container_version, container_version_author) WHERE b.id = v.id`)
-		if _, err := database.DB.Exec(sb.String(), args...); err != nil {
-			return err
+	for batch := range slices.Chunk(changed, ptSyncBatchSize) {
+		_, err := database.DB.NamedExec(`INSERT INTO commandparameters
+			(name, command_id, parameter_group_name, display_name, cli_name, description, choices, default_value,
+			 supported_agents, choices_are_all_commands, choices_are_loaded_commands, required, ui_position, "type",
+			 choice_filter_by_command_attributes, dynamic_query_function, supported_agent_build_parameters,
+			 limit_credentials_by_type, verifier_regex)
+			VALUES (:name, :command_id, :parameter_group_name, :display_name, :cli_name, :description, :choices, :default_value,
+			 :supported_agents, :choices_are_all_commands, :choices_are_loaded_commands, :required, :ui_position, :type,
+			 :choice_filter_by_command_attributes, :dynamic_query_function, :supported_agent_build_parameters,
+			 :limit_credentials_by_type, :verifier_regex)
+			ON CONFLICT (command_id, name, parameter_group_name) DO UPDATE SET
+				display_name = EXCLUDED.display_name, cli_name = EXCLUDED.cli_name, description = EXCLUDED.description,
+				choices = EXCLUDED.choices, default_value = EXCLUDED.default_value, supported_agents = EXCLUDED.supported_agents,
+				choices_are_all_commands = EXCLUDED.choices_are_all_commands, choices_are_loaded_commands = EXCLUDED.choices_are_loaded_commands,
+				required = EXCLUDED.required, ui_position = EXCLUDED.ui_position, "type" = EXCLUDED."type",
+				choice_filter_by_command_attributes = EXCLUDED.choice_filter_by_command_attributes,
+				dynamic_query_function = EXCLUDED.dynamic_query_function,
+				supported_agent_build_parameters = EXCLUDED.supported_agent_build_parameters,
+				limit_credentials_by_type = EXCLUDED.limit_credentials_by_type, verifier_regex = EXCLUDED.verifier_regex`, batch)
+		if err != nil {
+			return fmt.Errorf("save command parameters for payload type sync: %w", err)
 		}
 	}
 	return nil
 }
 
-func batchUpdateOperatorBrowserScripts(scripts []databaseStructs.Browserscript) error {
-	for start := 0; start < len(scripts); start += ptSyncBatchSize {
-		end := start + ptSyncBatchSize
-		if end > len(scripts) {
-			end = len(scripts)
-		}
-		chunk := scripts[start:end]
-		var sb strings.Builder
-		sb.WriteString(`UPDATE browserscript AS b SET
-			author = v.author,
-			script = v.script,
-			container_version = v.container_version,
-			container_version_author = v.container_version_author
-			FROM (VALUES `)
-		args := make([]interface{}, 0, len(chunk)*5)
-		for i, s := range chunk {
-			if i > 0 {
-				sb.WriteString(",")
-			}
-			base := i*5 + 1
-			fmt.Fprintf(&sb, "($%d::integer,$%d::text,$%d::text,$%d::text,$%d::text)", base, base+1, base+2, base+3, base+4)
-			args = append(args, s.ID, s.Author, s.Script, s.ContainerVersion, s.ContainerVersionAuthor)
-		}
-		sb.WriteString(`) AS v(id, author, script, container_version, container_version_author) WHERE b.id = v.id`)
-		if _, err := database.DB.Exec(sb.String(), args...); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func batchInsertBrowserScripts(scripts []databaseStructs.Browserscript) error {
-	for start := 0; start < len(scripts); start += ptSyncBatchSize {
-		end := start + ptSyncBatchSize
-		if end > len(scripts) {
-			end = len(scripts)
-		}
-		chunk := scripts[start:end]
-		var sb strings.Builder
-		sb.WriteString(`INSERT INTO browserscript
-			(author, script, container_version, container_version_author, command_id, payload_type_id, active, user_modified, for_new_ui, operator_id)
-			VALUES `)
-		args := make([]interface{}, 0, len(chunk)*10)
-		for i, s := range chunk {
-			if i > 0 {
-				sb.WriteString(",")
-			}
-			base := i*10 + 1
-			fmt.Fprintf(&sb, "($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)",
-				base, base+1, base+2, base+3, base+4, base+5, base+6, base+7, base+8, base+9)
-			args = append(args,
-				s.Author, s.Script, s.ContainerVersion, s.ContainerVersionAuthor,
-				s.CommandID, s.PayloadTypeID, s.Active, s.UserModified, s.ForNewUi, s.OperatorID,
-			)
-		}
-		if _, err := database.DB.Exec(sb.String(), args...); err != nil {
-			return err
+func batchUpsertBrowserScripts(scripts []databaseStructs.Browserscript) error {
+	for batch := range slices.Chunk(scripts, ptSyncBatchSize) {
+		_, err := database.DB.NamedExec(`INSERT INTO browserscript AS current
+			(author, script, container_version, container_version_author, command_id, payload_type_id,
+			 active, user_modified, for_new_ui, operator_id)
+			VALUES (:author, :script, :container_version, :container_version_author, :command_id, :payload_type_id,
+			 :active, :user_modified, :for_new_ui, :operator_id)
+			ON CONFLICT (command_id, operator_id, for_new_ui) DO UPDATE SET
+				author = CASE
+					WHEN current.operator_id IS NOT NULL AND current.author = current.container_version_author
+					THEN EXCLUDED.container_version_author
+					ELSE current.author
+				END,
+				script = CASE
+					WHEN current.operator_id IS NOT NULL AND NOT current.user_modified
+					THEN EXCLUDED.container_version
+					ELSE current.script
+				END,
+				container_version = EXCLUDED.container_version,
+				container_version_author = EXCLUDED.container_version_author`, batch)
+		if err != nil {
+			return fmt.Errorf("save browserscripts for payload type sync: %w", err)
 		}
 	}
 	return nil
@@ -1468,100 +1107,85 @@ func batchInsertBrowserScripts(scripts []databaseStructs.Browserscript) error {
 
 func syncAllCommandBrowserScripts(
 	syncedCommands []syncedCommandPair,
-	baseScriptsByCmdID map[int][]databaseStructs.Browserscript,
+	baseScriptByCmdID map[int]databaseStructs.Browserscript,
 	opScriptsByCmdID map[int][]databaseStructs.Browserscript,
 ) error {
-	deleteCmdIDs := []int{}
-	baseToUpdate := []databaseStructs.Browserscript{}
-	opToUpdate := []databaseStructs.Browserscript{}
-	newBaseScripts := []databaseStructs.Browserscript{}
+	var deleteCmdIDs, scriptCmdIDs []int
+	var changed []databaseStructs.Browserscript
 
 	for _, pair := range syncedCommands {
-		baseScripts := baseScriptsByCmdID[pair.dbCmd.ID]
-		if len(baseScripts) > 0 {
-			if pair.syncCmd.AssociatedBrowserScript != nil {
-				syncScript := pair.syncCmd.AssociatedBrowserScript.Script
-				syncAuthor := pair.syncCmd.AssociatedBrowserScript.Author
-				var lastBase databaseStructs.Browserscript
-				for _, base := range baseScripts {
-					if base.ContainerVersion != syncScript || base.ContainerVersionAuthor != syncAuthor {
-						updated := base
-						updated.ContainerVersion = syncScript
-						updated.ContainerVersionAuthor = syncAuthor
-						baseToUpdate = append(baseToUpdate, updated)
-					}
-					lastBase = base
-				}
-				for _, opScript := range opScriptsByCmdID[pair.dbCmd.ID] {
-					updated := opScript
-					if updated.ContainerVersionAuthor == updated.Author {
-						updated.Author = lastBase.Author
-					}
-					if !updated.UserModified {
-						updated.Script = syncScript
-					}
-					updated.ContainerVersion = syncScript
-					updated.ContainerVersionAuthor = lastBase.Author
-					if updated.Author != opScript.Author ||
-						updated.Script != opScript.Script ||
-						updated.ContainerVersion != opScript.ContainerVersion ||
-						updated.ContainerVersionAuthor != opScript.ContainerVersionAuthor {
-						opToUpdate = append(opToUpdate, updated)
-					}
-				}
-			} else {
-				deleteCmdIDs = append(deleteCmdIDs, pair.dbCmd.ID)
+		commandID := pair.dbCmd.ID
+		incoming := pair.syncCmd.AssociatedBrowserScript
+		base, exists := baseScriptByCmdID[commandID]
+		if incoming == nil {
+			if exists {
+				deleteCmdIDs = append(deleteCmdIDs, commandID)
 			}
-		} else if pair.syncCmd.AssociatedBrowserScript != nil {
-			newBaseScripts = append(newBaseScripts, databaseStructs.Browserscript{
-				Author:                 pair.syncCmd.AssociatedBrowserScript.Author,
-				Script:                 pair.syncCmd.AssociatedBrowserScript.Script,
-				ContainerVersion:       pair.syncCmd.AssociatedBrowserScript.Script,
-				ContainerVersionAuthor: pair.syncCmd.AssociatedBrowserScript.Author,
-				CommandID:              pair.dbCmd.ID,
+			continue
+		}
+
+		scriptCmdIDs = append(scriptCmdIDs, commandID)
+		if !exists {
+			changed = append(changed, databaseStructs.Browserscript{
+				Author:                 incoming.Author,
+				Script:                 incoming.Script,
+				ContainerVersion:       incoming.Script,
+				ContainerVersionAuthor: incoming.Author,
+				CommandID:              commandID,
 				PayloadTypeID:          pair.dbCmd.PayloadTypeID,
 				Active:                 true,
-				UserModified:           false,
 				ForNewUi:               true,
 			})
+			continue
+		}
+		if base.ContainerVersion != incoming.Script || base.ContainerVersionAuthor != incoming.Author {
+			base.ContainerVersion = incoming.Script
+			base.ContainerVersionAuthor = incoming.Author
+			changed = append(changed, base)
+		}
+		for _, operatorScript := range opScriptsByCmdID[commandID] {
+			updated := operatorScript
+			if updated.Author == updated.ContainerVersionAuthor {
+				updated.Author = base.Author
+			}
+			if !updated.UserModified {
+				updated.Script = incoming.Script
+			}
+			updated.ContainerVersion = incoming.Script
+			updated.ContainerVersionAuthor = base.Author
+			if updated.Author != operatorScript.Author || updated.Script != operatorScript.Script ||
+				updated.ContainerVersion != operatorScript.ContainerVersion ||
+				updated.ContainerVersionAuthor != operatorScript.ContainerVersionAuthor {
+				changed = append(changed, updated)
+			}
 		}
 	}
 
 	if len(deleteCmdIDs) > 0 {
 		if _, err := database.DB.Exec(`DELETE FROM browserscript WHERE command_id = ANY($1)`, pq.Array(deleteCmdIDs)); err != nil {
-			logging.LogError(err, "Failed to delete browserscript mappings")
-			return err
+			return fmt.Errorf("delete browserscript mappings: %w", err)
 		}
 	}
-	if len(baseToUpdate) > 0 {
-		if err := batchUpdateBaseBrowserScripts(baseToUpdate); err != nil {
-			logging.LogError(err, "Failed to batch update command browserscripts in database")
-			return err
-		}
+	if err := batchUpsertBrowserScripts(changed); err != nil {
+		return err
 	}
-	if len(opToUpdate) > 0 {
-		if err := batchUpdateOperatorBrowserScripts(opToUpdate); err != nil {
-			logging.LogError(err, "Failed to batch update operator browserscripts in database")
-			return err
-		}
-	}
-	if len(newBaseScripts) > 0 {
-		operatorIDs := []int{}
-		if err := database.DB.Select(&operatorIDs, `SELECT id FROM operator`); err != nil {
-			logging.LogError(err, "Failed to get operators")
-			return err
-		}
-		allToInsert := make([]databaseStructs.Browserscript, 0, len(newBaseScripts)*(1+len(operatorIDs)))
-		for _, base := range newBaseScripts {
-			allToInsert = append(allToInsert, base)
-			for _, opID := range operatorIDs {
-				opRow := base
-				opRow.OperatorID = sql.NullInt64{Valid: true, Int64: int64(opID)}
-				allToInsert = append(allToInsert, opRow)
-			}
-		}
-		if err := batchInsertBrowserScripts(allToInsert); err != nil {
-			logging.LogError(err, "Failed to batch insert browserscript mappings")
+	if len(scriptCmdIDs) > 0 {
+		// Base scripts must exist before reading operators. Account creation can
+		// also insert copies, so leave any row created concurrently in place.
+		_, err := database.DB.Exec(`INSERT INTO browserscript
+			(author, script, container_version, container_version_author, command_id, payload_type_id, for_new_ui, operator_id)
+			SELECT base.container_version_author, base.container_version, base.container_version,
+				base.container_version_author, base.command_id, base.payload_type_id, true, op.id
+			FROM browserscript AS base
+			CROSS JOIN operator AS op
+			WHERE base.command_id = ANY($1) AND base.operator_id IS NULL AND base.for_new_ui
+				AND NOT EXISTS (
+					SELECT 1 FROM browserscript AS existing
+					WHERE existing.command_id = base.command_id AND existing.operator_id = op.id AND existing.for_new_ui
+				)
+			ON CONFLICT (command_id, operator_id, for_new_ui) DO NOTHING`, pq.Array(scriptCmdIDs))
+		if err != nil {
+			logging.LogError(err, "Failed to fill in missing operator browserscripts")
 			return err
 		}
 	}
@@ -1637,26 +1261,12 @@ func syncAllCommandMitreAttack(
 			CommandID: item.cmdID,
 		})
 	}
-	for start := 0; start < len(toInsert); start += ptSyncBatchSize {
-		end := start + ptSyncBatchSize
-		if end > len(toInsert) {
-			end = len(toInsert)
-		}
-		chunk := toInsert[start:end]
-		var sb strings.Builder
-		sb.WriteString(`INSERT INTO attackcommand (attack_id, command_id) VALUES `)
-		args := make([]interface{}, 0, len(chunk)*2)
-		for i, ac := range chunk {
-			if i > 0 {
-				sb.WriteString(",")
-			}
-			base := i*2 + 1
-			fmt.Fprintf(&sb, "($%d,$%d)", base, base+1)
-			args = append(args, ac.AttackID, ac.CommandID)
-		}
-		if _, err := database.DB.Exec(sb.String(), args...); err != nil {
-			logging.LogError(err, "Failed to batch insert MITRE ATT&CK mappings")
-			return err
+	for batch := range slices.Chunk(toInsert, ptSyncBatchSize) {
+		_, err := database.DB.NamedExec(`INSERT INTO attackcommand (attack_id, command_id)
+			VALUES (:attack_id, :command_id)
+			ON CONFLICT (command_id, attack_id) DO NOTHING`, batch)
+		if err != nil {
+			return fmt.Errorf("save MITRE ATT&CK mappings for payload type sync: %w", err)
 		}
 	}
 	return nil
@@ -1676,7 +1286,7 @@ func updatePayloadTypeCommands(in PayloadTypeSyncMessage, payloadtype databaseSt
 	}
 
 	paramsByCmdID := make(map[int][]databaseStructs.Commandparameters)
-	baseScriptsByCmdID := make(map[int][]databaseStructs.Browserscript)
+	baseScriptByCmdID := make(map[int]databaseStructs.Browserscript)
 	opScriptsByCmdID := make(map[int][]databaseStructs.Browserscript)
 	attackByCmdID := make(map[int][]databaseStructs.Attackcommand)
 	if len(existingCommands) > 0 {
@@ -1726,7 +1336,7 @@ func updatePayloadTypeCommands(in PayloadTypeSyncMessage, payloadtype databaseSt
 			if b.OperatorID.Valid {
 				opScriptsByCmdID[b.CommandID] = append(opScriptsByCmdID[b.CommandID], b)
 			} else if b.ForNewUi {
-				baseScriptsByCmdID[b.CommandID] = append(baseScriptsByCmdID[b.CommandID], b)
+				baseScriptByCmdID[b.CommandID] = b
 			}
 		}
 		for _, a := range allAttacks {
@@ -1734,60 +1344,51 @@ func updatePayloadTypeCommands(in PayloadTypeSyncMessage, payloadtype databaseSt
 		}
 	}
 
-	syncCmdByName := make(map[string]Command, len(in.CommandList))
-	for _, cmd := range in.CommandList {
-		if cmd.Name == "" {
-			continue
-		}
-		if _, exists := syncCmdByName[cmd.Name]; !exists {
-			syncCmdByName[cmd.Name] = cmd
-		}
+	existingByName := make(map[string]databaseStructs.Command, len(existingCommands))
+	for _, command := range existingCommands {
+		existingByName[command.Cmd] = command
 	}
-
-	seenCmdNames := make(map[string]bool, len(existingCommands))
+	seen := make(map[string]bool, len(in.CommandList))
 	syncedCommands := make([]syncedCommandPair, 0, len(in.CommandList))
-	cmdsToUpdate := []databaseStructs.Command{}
-	cmdIDsToDelete := []int{}
-	for _, dbCmd := range existingCommands {
-		seenCmdNames[dbCmd.Cmd] = true
-		if syncCmd, ok := syncCmdByName[dbCmd.Cmd]; ok {
-			desired := buildCommandRow(syncCmd, payloadtype.ID, dbCmd.ID)
-			if !commandUnchanged(dbCmd, desired) {
-				cmdsToUpdate = append(cmdsToUpdate, desired)
-			}
-			syncedCommands = append(syncedCommands, syncedCommandPair{syncCmd: syncCmd, dbCmd: desired})
-		} else if !dbCmd.Deleted {
-			cmdIDsToDelete = append(cmdIDsToDelete, dbCmd.ID)
-		}
-	}
-
-	newCmdPairs := []syncedCommandPair{}
-	for _, syncCmd := range in.CommandList {
-		if syncCmd.Name == "" || seenCmdNames[syncCmd.Name] {
+	changed := make([]databaseStructs.Command, 0, len(in.CommandList))
+	for _, command := range in.CommandList {
+		if command.Name == "" {
 			continue
 		}
-		desired := buildCommandRow(syncCmd, payloadtype.ID, 0)
-		newCmdPairs = append(newCmdPairs, syncedCommandPair{syncCmd: syncCmd, dbCmd: desired})
+		previous, exists := existingByName[command.Name]
+		if seen[command.Name] {
+			if !exists {
+				return fmt.Errorf("duplicate new command %q", command.Name)
+			}
+			continue
+		}
+		seen[command.Name] = true
+		desired := buildCommandRow(command, payloadtype.ID, previous.ID)
+		if !exists || !commandUnchanged(previous, desired) {
+			changed = append(changed, desired)
+		}
+		syncedCommands = append(syncedCommands, syncedCommandPair{syncCmd: command, dbCmd: desired})
 	}
 
-	if len(cmdIDsToDelete) > 0 {
-		if _, err := database.DB.Exec(`UPDATE command SET deleted=true WHERE id = ANY($1)`, pq.Array(cmdIDsToDelete)); err != nil {
-			logging.LogError(err, "Failed to mark commands as deleted in database")
-			return err
+	var deleteIDs []int
+	for _, command := range existingCommands {
+		if !seen[command.Cmd] && !command.Deleted {
+			deleteIDs = append(deleteIDs, command.ID)
 		}
 	}
-	if len(cmdsToUpdate) > 0 {
-		if err := batchUpdateCommands(cmdsToUpdate); err != nil {
-			logging.LogError(err, "Failed to batch update commands in database")
-			return err
+	if len(deleteIDs) > 0 {
+		if _, err := database.DB.Exec(`UPDATE command SET deleted = true WHERE id = ANY($1)`, pq.Array(deleteIDs)); err != nil {
+			return fmt.Errorf("mark commands as deleted: %w", err)
 		}
 	}
-	if len(newCmdPairs) > 0 {
-		if err := batchInsertCommands(newCmdPairs); err != nil {
-			logging.LogError(err, "Failed to batch insert new commands")
-			return err
+	idsByName, err := batchUpsertCommands(changed)
+	if err != nil {
+		return fmt.Errorf("save commands for payload type sync: %w", err)
+	}
+	for i := range syncedCommands {
+		if id, ok := idsByName[syncedCommands[i].dbCmd.Cmd]; ok {
+			syncedCommands[i].dbCmd.ID = id
 		}
-		syncedCommands = append(syncedCommands, newCmdPairs...)
 	}
 
 	if len(syncedCommands) == 0 {
@@ -1796,67 +1397,58 @@ func updatePayloadTypeCommands(in PayloadTypeSyncMessage, payloadtype databaseSt
 	return runSyncFuncsConcurrently([]func() error{
 		func() error { return syncAllCommandParameters(syncedCommands, paramsByCmdID) },
 		func() error {
-			return syncAllCommandBrowserScripts(syncedCommands, baseScriptsByCmdID, opScriptsByCmdID)
+			return syncAllCommandBrowserScripts(syncedCommands, baseScriptByCmdID, opScriptsByCmdID)
 		},
 		func() error { return syncAllCommandMitreAttack(in.PayloadType.Name, syncedCommands, attackByCmdID) },
 	})
 }
 
-func buildStepsEqual(existing []databaseStructs.PayloadBuildStep, incoming []BuildStep) bool {
-	if len(existing) != len(incoming) {
-		return false
-	}
-	for i, step := range incoming {
-		if existing[i].StepNumber != i ||
-			existing[i].StepName != step.StepName ||
-			existing[i].StepDescription != step.StepDescription {
-			return false
-		}
-	}
-	return true
-}
-
 func updatePayloadBuildSteps(in PayloadTypeSyncMessage, payloadtype databaseStructs.Payloadtype) error {
-	existingSteps := []databaseStructs.PayloadBuildStep{}
-	if err := database.DB.Select(&existingSteps, `SELECT id, step_name, step_description, step_number
-		FROM payload_build_step
-		WHERE payloadtype_id = $1 AND payload_id IS NULL
-		ORDER BY step_number ASC, id ASC`, payloadtype.ID); err != nil {
-		logging.LogError(err, "Failed to fetch existing build steps")
-		return err
+	var existing []databaseStructs.PayloadBuildStep
+	if err := database.DB.Select(&existing, `SELECT id, step_number, step_name, step_description
+		FROM payload_build_step WHERE payloadtype_id = $1 AND payload_id IS NULL`, payloadtype.ID); err != nil {
+		return fmt.Errorf("fetch payload build step templates: %w", err)
 	}
-	if buildStepsEqual(existingSteps, in.PayloadType.BuildSteps) {
-		return nil
+
+	steps := in.PayloadType.BuildSteps
+	unchanged := make([]bool, len(steps))
+	var obsoleteIDs []int
+	for _, previous := range existing {
+		position := previous.StepNumber
+		if position < 0 || position >= len(steps) {
+			obsoleteIDs = append(obsoleteIDs, previous.ID)
+			continue
+		}
+		step := steps[position]
+		unchanged[position] = previous.StepName == step.StepName && previous.StepDescription == step.StepDescription
 	}
-	if len(existingSteps) > 0 {
+	if len(obsoleteIDs) > 0 {
 		if _, err := database.DB.Exec(`DELETE FROM payload_build_step
-			WHERE payloadtype_id = $1 AND payload_id IS NULL`, payloadtype.ID); err != nil {
-			logging.LogError(err, "Failed to remove old build steps")
-			return err
+			WHERE payloadtype_id = $1 AND payload_id IS NULL AND id = ANY($2)`,
+			payloadtype.ID, pq.Array(obsoleteIDs)); err != nil {
+			return fmt.Errorf("remove obsolete payload build step templates: %w", err)
 		}
 	}
-	for start := 0; start < len(in.PayloadType.BuildSteps); start += ptSyncBatchSize {
-		end := start + ptSyncBatchSize
-		if end > len(in.PayloadType.BuildSteps) {
-			end = len(in.PayloadType.BuildSteps)
+
+	var changed []databaseStructs.PayloadBuildStep
+	for position, step := range steps {
+		if !unchanged[position] {
+			changed = append(changed, databaseStructs.PayloadBuildStep{
+				PayloadTypeID:   sql.NullInt64{Int64: int64(payloadtype.ID), Valid: true},
+				StepNumber:      position,
+				StepName:        step.StepName,
+				StepDescription: step.StepDescription,
+			})
 		}
-		chunk := in.PayloadType.BuildSteps[start:end]
-		var sb strings.Builder
-		sb.WriteString(`INSERT INTO payload_build_step
-			(payloadtype_id, step_name, step_description, start_time, step_number)
-			VALUES `)
-		args := make([]interface{}, 0, len(chunk)*5)
-		for i, step := range chunk {
-			if i > 0 {
-				sb.WriteString(",")
-			}
-			base := i*5 + 1
-			fmt.Fprintf(&sb, "($%d,$%d,$%d,$%d,$%d)", base, base+1, base+2, base+3, base+4)
-			args = append(args, payloadtype.ID, step.StepName, step.StepDescription, sql.NullTime{}, start+i)
-		}
-		if _, err := database.DB.Exec(sb.String(), args...); err != nil {
-			logging.LogError(err, "Failed to batch create payload build steps")
-			return err
+	}
+	for batch := range slices.Chunk(changed, ptSyncBatchSize) {
+		_, err := database.DB.NamedExec(`INSERT INTO payload_build_step
+			(payloadtype_id, payload_id, step_number, step_name, step_description)
+			VALUES (:payloadtype_id, NULL, :step_number, :step_name, :step_description)
+			ON CONFLICT (payloadtype_id, step_number) WHERE payload_id IS NULL AND payloadtype_id IS NOT NULL
+			DO UPDATE SET step_name = EXCLUDED.step_name, step_description = EXCLUDED.step_description`, batch)
+		if err != nil {
+			return fmt.Errorf("save payload build step templates: %w", err)
 		}
 	}
 	return nil

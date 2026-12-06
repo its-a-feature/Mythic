@@ -83,6 +83,36 @@ func TestPtSyncCommandDiffing(t *testing.T) {
 	}
 }
 
+func TestPtSyncNormalizesCommandAttributeDefaults(t *testing.T) {
+	want := databaseStructs.MythicJSONText(`{"supported_os":[],"filter_by_build_parameter":{},
+		"builtin":false,"suggested_command":false,"load_only":false}`)
+	for _, tc := range []struct {
+		name string
+		id   int
+	}{
+		{name: "insert"},
+		{name: "update", id: 42},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			command := buildCommandRow(Command{}, 7, tc.id)
+			if !ptSyncJSONTextEqual(command.Attributes, want) {
+				t.Fatalf("command attributes = %s, want %s", command.Attributes, want)
+			}
+
+			parameter, err := buildCommandParameterRow(
+				CommandParameter{ParameterType: COMMAND_PARAMETER_TYPE_STRING, DefaultValue: ""},
+				ParameterGroupInfo{}, 7, tc.id,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := string(parameter.ChoiceFilterByCommandAttributes); got != "{}" {
+				t.Fatalf("parameter attribute filter = %s, want {}", got)
+			}
+		})
+	}
+}
+
 func TestPtSyncCommandParameterDiffing(t *testing.T) {
 	param := CommandParameter{
 		Name:          "target host",
@@ -123,19 +153,19 @@ func TestPtSyncCommandParameterDiffing(t *testing.T) {
 
 func TestPtSyncBuildParameterDiffing(t *testing.T) {
 	param := BuildParameter{
-		Name:                 "mode",
-		DisplayName:          "Execution Mode",
-		Description:          "Select build mode",
-		Required:             true,
-		ParameterType:        BUILD_PARAMETER_TYPE_CHOOSE_ONE,
-		Choices:              []string{"exe", "dll"},
-		DefaultValue:         "exe",
-		GroupName:            "Output",
-		SupportedOS:          []string{"Windows"},
-		UiPosition:           2,
-		ChoicesDisplayNames:  map[string]string{"exe": "Executable", "dll": "Dynamic Library"},
-		JSONStringSchema:     map[string]interface{}{"type": "object", "required": []string{"mode"}},
-		HideConditions:       []HideCondition{{Name: "arch", Operand: "eq", Value: "x86"}},
+		Name:                "mode",
+		DisplayName:         "Execution Mode",
+		Description:         "Select build mode",
+		Required:            true,
+		ParameterType:       BUILD_PARAMETER_TYPE_CHOOSE_ONE,
+		Choices:             []string{"exe", "dll"},
+		DefaultValue:        "exe",
+		GroupName:           "Output",
+		SupportedOS:         []string{"Windows"},
+		UiPosition:          2,
+		ChoicesDisplayNames: map[string]string{"exe": "Executable", "dll": "Dynamic Library"},
+		JSONStringSchema:    map[string]interface{}{"type": "object", "required": []string{"mode"}},
+		HideConditions:      []HideCondition{{Name: "arch", Operand: "eq", Value: "x86"}},
 	}
 	desired, err := buildBuildParameterRow(param, 3, 15)
 	if err != nil {
@@ -181,36 +211,13 @@ func TestPtSyncBuildParameterDiffing(t *testing.T) {
 	}
 }
 
-func TestPtSyncBuildStepsEqual(t *testing.T) {
-	incoming := []BuildStep{
-		{StepName: "Gather", StepDescription: "Gather source"},
-		{StepName: "Compile", StepDescription: "Build binary"},
-	}
-	existing := []databaseStructs.PayloadBuildStep{
-		{ID: 1, StepNumber: 0, StepName: "Gather", StepDescription: "Gather source"},
-		{ID: 2, StepNumber: 1, StepName: "Compile", StepDescription: "Build binary"},
-	}
-	if !buildStepsEqual(existing, incoming) {
-		t.Fatalf("expected identical build steps to compare equal")
-	}
-
-	existing[1].StepDescription = "Old description"
-	if buildStepsEqual(existing, incoming) {
-		t.Fatalf("expected changed build step description to compare unequal")
-	}
-
-	if buildStepsEqual(existing[:1], incoming) {
-		t.Fatalf("expected mismatched build step count to compare unequal")
-	}
-}
-
 func TestPtSyncPayloadTypeDiffing(t *testing.T) {
 	in := PayloadType{
-		Name:                      "athena",
-		FileExtension:             "exe",
-		Author:                    "checkymander",
-		SupportedOS:               []string{"Windows", "Linux"},
-		Wrapper:                   true,
+		Name:          "athena",
+		FileExtension: "exe",
+		Author:        "checkymander",
+		SupportedOS:   []string{"Windows", "Linux"},
+		Wrapper:       true,
 		WrapperPayloadRequirements: []WrapperPayloadRequirement{
 			{When: map[string]string{"arch": "x64"}, Requires: map[string]string{"format": "shellcode"}},
 		},
