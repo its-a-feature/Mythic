@@ -16,6 +16,43 @@ type benchmarkAgentMessagePostResponseMessage struct {
 var benchmarkDecodedPostResponseMessage decodedAgentMessagePostResponseMessage
 var benchmarkWholeArrayPostResponseMessage benchmarkAgentMessagePostResponseMessage
 
+func TestAgentDownloadFilename(t *testing.T) {
+	for path, want := range map[string]string{
+		`C:\Reports\summary.txt`: "summary.txt",
+		"/reports/summary.txt":   "summary.txt",
+		"//fileserver/":          "fileserver",
+	} {
+		if got := string(agentDownloadFilename(path)); got != want {
+			t.Errorf("agentDownloadFilename(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestIterateAndActRequiresAESKey(t *testing.T) {
+	cache := cachedUUIDInfo{UUIDType: UUIDTYPESTAGING, CryptoType: "aes256_hmac"}
+	message := []byte("test")
+	for _, action := range []string{"encrypt", "decrypt"} {
+		if _, err := cache.IterateAndAct(&message, action); err == nil {
+			t.Errorf("%s succeeded without an AES key", action)
+		}
+	}
+}
+
+func TestStagingTranslationValidatesBeforeSaving(t *testing.T) {
+	cache := cachedUUIDInfo{MythicEncrypts: true}
+	for _, test := range []struct {
+		input map[string]interface{}
+		want  string
+	}{
+		{map[string]interface{}{}, "translation staging response is missing a final message"},
+		{map[string]interface{}{"message": []byte("test"), "type": "aes256_hmac"}, "translation staging response is missing AES key material"},
+	} {
+		if _, err := handleAgentMessageStagingTranslation(&test.input, &cache); err == nil || err.Error() != test.want {
+			t.Errorf("handleAgentMessageStagingTranslation returned %v, want %q", err, test.want)
+		}
+	}
+}
+
 func TestDecodeAgentMessagePostResponseMessageIsolatesMalformedResponses(t *testing.T) {
 	incoming := map[string]interface{}{
 		"action":         "post_response",

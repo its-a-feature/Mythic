@@ -129,29 +129,34 @@ func getMythicTreeWorkerID(taskID int, workerCount int) int {
 // dispatches to the existing handlers so their request-specific semantics stay
 // unchanged.
 func listenForMythicTreeWorker(workerID int, input <-chan mythicTreeIngestMessage) {
+	for msg := range input {
+		processMythicTreeIngestMessage(workerID, msg)
+	}
+}
+
+func processMythicTreeIngestMessage(workerID int, msg mythicTreeIngestMessage) {
 	defer func() {
-		if r := recover(); r != nil {
-			logging.LogError(fmt.Errorf("MythicTree worker %d panicked and recovered: %v", workerID, r), "worker_id", workerID)
+		if recovered := recover(); recovered != nil {
+			logging.LogError(fmt.Errorf("%v", recovered), "MythicTree worker panicked while processing a message",
+				"worker_id", workerID, "task_id", msg.Task.ID, "kind", msg.Kind)
 		}
 	}()
-	for msg := range input {
-		switch msg.Kind {
-		case mythicTreeIngestFileBrowser:
-			if err := HandleAgentMessagePostResponseFileBrowser(msg.Task, msg.FileBrowser, msg.APITokenID); err != nil {
-				logging.LogError(err, "Failed to handle file browser MythicTree post response", "worker_id", workerID, "task_id", msg.Task.ID)
-			}
-		case mythicTreeIngestFileBrowserFlush:
-			if err := HandleAgentMessagePostResponseFileBrowser(msg.Task, nil, msg.APITokenID); err != nil {
-				logging.LogError(err, "Failed to flush file browser MythicTree post response", "worker_id", workerID, "task_id", msg.Task.ID)
-			}
-		case mythicTreeIngestProcess:
-			if err := HandleAgentMessagePostResponseProcesses(msg.Task, msg.Processes, msg.APITokenID); err != nil {
-				logging.LogError(err, "Failed to handle process MythicTree post response", "worker_id", workerID, "task_id", msg.Task.ID)
-			}
-		case mythicTreeIngestCustomBrowser:
-			handleAgentMessagePostResponseCustomBrowser(msg.Task, msg.CustomBrowser)
-		default:
-			logging.LogError(nil, "Unknown MythicTree ingest message kind", "worker_id", workerID, "task_id", msg.Task.ID, "kind", msg.Kind)
+	switch msg.Kind {
+	case mythicTreeIngestFileBrowser:
+		if err := HandleAgentMessagePostResponseFileBrowser(msg.Task, msg.FileBrowser, msg.APITokenID); err != nil {
+			logging.LogError(err, "Failed to handle file browser MythicTree post response", "worker_id", workerID, "task_id", msg.Task.ID)
 		}
+	case mythicTreeIngestFileBrowserFlush:
+		if err := HandleAgentMessagePostResponseFileBrowser(msg.Task, nil, msg.APITokenID); err != nil {
+			logging.LogError(err, "Failed to flush file browser MythicTree post response", "worker_id", workerID, "task_id", msg.Task.ID)
+		}
+	case mythicTreeIngestProcess:
+		if err := HandleAgentMessagePostResponseProcesses(msg.Task, msg.Processes, msg.APITokenID); err != nil {
+			logging.LogError(err, "Failed to handle process MythicTree post response", "worker_id", workerID, "task_id", msg.Task.ID)
+		}
+	case mythicTreeIngestCustomBrowser:
+		handleAgentMessagePostResponseCustomBrowser(msg.Task, msg.CustomBrowser)
+	default:
+		logging.LogError(nil, "Unknown MythicTree ingest message kind", "worker_id", workerID, "task_id", msg.Task.ID, "kind", msg.Kind)
 	}
 }

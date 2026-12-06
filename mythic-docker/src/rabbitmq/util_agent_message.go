@@ -148,6 +148,10 @@ func (cache *cachedUUIDInfo) IterateAndAct(agentMessage *[]byte, action string) 
 					keyToUse = cache.SuccessfulDecKeyOpt
 				}
 				cache.cryptoMutex.Unlock()
+				if keyToUse == nil {
+					err = errors.New("missing AES decryption key")
+					continue
+				}
 				if modified, err = mythicCrypto.DecryptAES256HMAC(*keyToUse, agentMessage); err == nil {
 					// we successfully decrypted, so return
 					// track the key actually used so that when we encrypt for the return message we can use the right one
@@ -167,6 +171,10 @@ func (cache *cachedUUIDInfo) IterateAndAct(agentMessage *[]byte, action string) 
 					keyToUse = cache.SuccessfulEncKeyOpt
 				}
 				cache.cryptoMutex.Unlock()
+				if keyToUse == nil {
+					err = errors.New("missing AES encryption key")
+					continue
+				}
 				//logging.LogDebug("Encrypting message", "key", hex.EncodeToString(*keyToUse))
 
 				modified, err = mythicCrypto.EncryptAES256HMAC(*keyToUse, agentMessage)
@@ -383,10 +391,11 @@ func processAgentMessageContent(agentMessageInput *AgentMessageRawInput, uuidInf
 	switch decryptedMessage["action"] {
 	case "checkin":
 		{
+			// The callback ID in the reply comes from the server.
+			delete(decryptedMessage, "id")
 			response, err = handleAgentMessageCheckin(&decryptedMessage, uuidInfo, agentMessageInput.RemoteIP)
 			if err == nil {
-				instanceResponse.NewCallbackUUID = response["id"].(string)
-				instanceResponse.OuterUuid = uuidInfo.UUID
+				instanceResponse.NewCallbackUUID, _ = response["id"].(string)
 			} else {
 				go SendAllOperationsMessage(err.Error(), uuidInfo.OperationID, "agent_message_bad_checkin", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
 			}
@@ -441,7 +450,7 @@ func processAgentMessageContent(agentMessageInput *AgentMessageRawInput, uuidInf
 				instanceResponse.Err = err
 				return response
 			}
-			instanceResponse.Message = *finalBytes
+			instanceResponse.Message = finalBytes
 			return response
 		}
 	default:
@@ -713,7 +722,9 @@ func recursiveProcessAgentMessage(agentMessageInput *AgentMessageRawInput) recur
 	if err != nil {
 		errorMessage := err.Error() + "\n"
 		errorMessage += fmt.Sprintf("Connection from %s via %s\n", agentMessageInput.RemoteIP, agentMessageInput.C2Profile)
-		go SendAllOperationsMessage(errorMessage, uuidInfo.OperationID, messageUUID.String(), database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		if uuidInfo != nil {
+			go SendAllOperationsMessage(errorMessage, uuidInfo.OperationID, messageUUID.String(), database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		}
 		logging.LogError(err, errorMessage)
 		instanceResponse.Err = errors.New(errorMessage)
 		return instanceResponse
@@ -777,7 +788,7 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 
 	if uuidInfo := getCachedUUIDInfo(c2profile, messageUUID); uuidInfo != nil {
 		if err := validatePayloadAndStagingCanCreateCallbacks(uuidInfo); err != nil {
-			return nil, err
+			return uuidInfo, err
 		}
 		updateCachedCallbackCheckin(uuidInfo, updateCheckinTime)
 		return uuidInfo, nil
@@ -972,7 +983,7 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 		}
 	}
 	if err := validatePayloadAndStagingCanCreateCallbacks(&newCache); err != nil {
-		return nil, err
+		return &newCache, err
 	}
 	uuidInfo, alreadyCached := cacheUUIDInfo(c2profile, messageUUID, &newCache)
 	if alreadyCached {

@@ -1982,6 +1982,17 @@ func handleAgentMessageWriteDownloadChunkToLocalDisk(task *databaseStructs.Task,
 	}
 	return fileMeta.AgentFileID, nil
 }
+
+func agentDownloadFilename(path string) []byte {
+	pathData, err := utils.SplitFilePathGetHost(path, "", nil)
+	if err != nil {
+		logging.LogError(err, "Failed to split download path into pieces")
+	} else if len(pathData.PathPieces) > 0 {
+		return []byte(pathData.PathPieces[len(pathData.PathPieces)-1])
+	}
+	return []byte(filepath.Base(path))
+}
+
 func handleAgentMessagePostResponseDownload(task *databaseStructs.Task, agentResponse *agentMessagePostResponse, fileMeta *databaseStructs.Filemeta) (string, map[string]interface{}, error) {
 	// might need to return a file_id if we're initially registering a file for transfer from agent to Mythic
 	// two stages:
@@ -1996,21 +2007,9 @@ func handleAgentMessagePostResponseDownload(task *databaseStructs.Task, agentRes
 		}
 		if agentResponse.Download.FullPath != nil && *agentResponse.Download.FullPath != "" {
 			fileMeta.FullRemotePath = []byte(*agentResponse.Download.FullPath)
-			if pathPieces, err := utils.SplitFilePathGetHost(*agentResponse.Download.FullPath, "", []string{}); err != nil {
-				logging.LogError(err, "Failed to split full path into pieces")
-				fileMeta.Filename = []byte(filepath.Base(*agentResponse.Download.FullPath))
-			} else {
-				fileMeta.Filename = []byte(pathPieces.PathPieces[len(pathPieces.PathPieces)-1])
-			}
-
+			fileMeta.Filename = agentDownloadFilename(*agentResponse.Download.FullPath)
 		} else if agentResponse.Download.FileName != nil && *agentResponse.Download.FileName != "" {
-			fileMeta.Filename = []byte(*agentResponse.Download.FileName)
-			if pathPieces, err := utils.SplitFilePathGetHost(*agentResponse.Download.FileName, "", []string{}); err != nil {
-				logging.LogError(err, "Failed to split filename into pieces")
-				fileMeta.Filename = []byte(filepath.Base(*agentResponse.Download.FileName))
-			} else {
-				fileMeta.Filename = []byte(pathPieces.PathPieces[len(pathPieces.PathPieces)-1])
-			}
+			fileMeta.Filename = agentDownloadFilename(*agentResponse.Download.FileName)
 		}
 		if agentResponse.Download.IsScreenshot != nil && *agentResponse.Download.IsScreenshot {
 			fileMeta.IsScreenshot = *agentResponse.Download.IsScreenshot
@@ -2131,12 +2130,7 @@ func handleAgentMessagePostResponseDownload(task *databaseStructs.Task, agentRes
 		}
 		if agentResponse.Download.FullPath != nil && *agentResponse.Download.FullPath != "" {
 			fileMeta.FullRemotePath = []byte(*agentResponse.Download.FullPath)
-			if pathPieces, err := utils.SplitFilePathGetHost(*agentResponse.Download.FullPath, "", []string{}); err != nil {
-				logging.LogError(err, "Failed to split full path into pieces")
-				fileMeta.Filename = []byte(filepath.Base(*agentResponse.Download.FullPath))
-			} else {
-				fileMeta.Filename = []byte(pathPieces.PathPieces[len(pathPieces.PathPieces)-1])
-			}
+			fileMeta.Filename = agentDownloadFilename(*agentResponse.Download.FullPath)
 		} else if agentResponse.Download.FileName != nil && *agentResponse.Download.FileName != "" {
 			fileMeta.Filename = []byte(*agentResponse.Download.FileName)
 		} else {
@@ -2794,7 +2788,7 @@ func getParentPathFullPathName(pathData utils.AnalyzedPath, endIndex int, treeTy
 		logging.LogError(nil, "can't get parent full path name when end index < 0")
 		return "", "", ""
 	}
-	if len(pathData.PathPieces) == 0 {
+	if endIndex >= len(pathData.PathPieces) {
 		return "", "", ""
 	}
 	switch treeType {

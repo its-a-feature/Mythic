@@ -121,7 +121,7 @@ function getJSONEditorPlaceholder(schema){
     return "{\n  \"name\": \"example\"\n}";
 }
 export function CreatePayloadParameter({onChange, parameter_type, default_value, name, required, verifier_regex, id,
-                                           description, initialValue, choices, trackedValue, instance_name, choices_display_names,
+                                           description, initialValue, choices, trackedValue, instance_name, instanceSelection, choices_display_names,
                                             display_name, json_string_schema,
                                            payload_type, selected_os, c2_profile_name, dynamic_query_function, displayMode = "table",
                                        getOtherParameters}){
@@ -150,8 +150,11 @@ export function CreatePayloadParameter({onChange, parameter_type, default_value,
     const [fileMultValue, setFileMultValue] = React.useState([]);
     const [mapArray, setMapArray] = React.useState([]);
     const [backdropOpen, setBackdropOpen] = React.useState(false);
-    const usingDynamicParamChoices = React.useRef(false);
-    const handleDynamicQueryCompleted = (data) => {
+    const dynamicQueryRequest = React.useRef(null);
+    const handleDynamicQueryCompleted = (data, options) => {
+        if(options.context.dynamicQueryRequest !== dynamicQueryRequest.current){
+            return;
+        }
         const dynamicQueryResponse = data.dynamicQueryBuildParameterFunction || data.dynamicQueryC2ProfileParameterFunction;
         if(dynamicQueryResponse === undefined){
             snackActions.warning("Failed to parse dynamic parameter results");
@@ -172,7 +175,6 @@ export function CreatePayloadParameter({onChange, parameter_type, default_value,
                     return;
                 }
                 let choicesInUse = [];
-                usingDynamicParamChoices.current = true;
                 if(dynamicQueryResponse.complex_choices !== undefined && dynamicQueryResponse.complex_choices.length > 0){
                     setChoiceOptions({
                         choices: dynamicQueryResponse.complex_choices.map( (choice) => {
@@ -247,7 +249,10 @@ export function CreatePayloadParameter({onChange, parameter_type, default_value,
         }
         setBackdropOpen(false);
     };
-    const handleDynamicQueryError = (data) => {
+    const handleDynamicQueryError = (data, options) => {
+        if(options.context.dynamicQueryRequest !== dynamicQueryRequest.current){
+            return;
+        }
         snackActions.warning("Failed to perform dynamic parameter query");
         console.log(data);
         setBackdropOpen(false);
@@ -261,14 +266,17 @@ export function CreatePayloadParameter({onChange, parameter_type, default_value,
         onError: handleDynamicQueryError
     });
     const submitDynamicQueryFunction = () => {
+        const request = {selection: instanceSelection};
+        dynamicQueryRequest.current = request;
+        const context = {dynamicQueryRequest: request};
         if(c2_profile_name !== undefined && c2_profile_name !== ""){
-            getDynamicC2Params({variables:{
+            getDynamicC2Params({context, variables:{
                     parameter_name: name,
                     c2_profile_name: c2_profile_name,
                     other_parameters: typeof getOtherParameters === "function" ? getOtherParameters() : {}
                 }})
         } else {
-            getDynamicBuildParams({variables:{
+            getDynamicBuildParams({context, variables:{
                     parameter_name: name,
                     selected_os: selected_os,
                     payload_type: payload_type,
@@ -280,7 +288,6 @@ export function CreatePayloadParameter({onChange, parameter_type, default_value,
         setBackdropOpen(true);
         snackActions.info(`Querying ${c2_profile_name ? "C2 profile" : "payload type"} container for options...`,  {autoClose: 1000});
         submitDynamicQueryFunction();
-        usingDynamicParamChoices.current = true;
     }
     const arrayMapToMap = (val) => {
         return val.reduce( ( prev, cur ) => {
@@ -439,20 +446,22 @@ export function CreatePayloadParameter({onChange, parameter_type, default_value,
             setMapArray(initial);
         }else if(parameter_type === "JSONString"){
             setValue(trackedValue);
+            setVisualParseError("");
         }else{
             console.log("hit an unknown parameter type")
         }
-        if(dynamic_query_function !== "" && dynamic_query_function !== undefined){
-            if(!usingDynamicParamChoices.current){
-                setBackdropOpen(true);
-                snackActions.info(`Querying ${c2_profile_name ? "C2 profile" : "payload type"} container for options...`,  {autoClose: 1000});
-                submitDynamicQueryFunction();
+        if(dynamic_query_function !== "" && dynamic_query_function !== undefined &&
+            (!dynamicQueryRequest.current || dynamicQueryRequest.current.selection !== instanceSelection)){
+            if(parameter_type === "JSONString"){
+                setChoiceOptions({choices: [], display_value_map: {}});
             }
-            usingDynamicParamChoices.current = true;
+            setBackdropOpen(true);
+            snackActions.info(`Querying ${c2_profile_name ? "C2 profile" : "payload type"} container for options...`,  {autoClose: 1000});
+            submitDynamicQueryFunction();
         }
         // Reinitialize only when the parameter identity or selected saved instance changes.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [default_value, parameter_type, name, instance_name]);
+    }, [default_value, parameter_type, name, instance_name, instanceSelection]);
     const onChangeTextChooseOneCustom = (name, newValue, error) => {
         setChooseOneCustomValue(newValue);
         if(newValue === ""){
@@ -492,24 +501,6 @@ export function CreatePayloadParameter({onChange, parameter_type, default_value,
         setVisualParseError("");
         onChangeText(name, newValue, testParameterValues(newValue));
     }
-    const showUndoSnackbar = (label, previousValue) => {
-        snackActions.info(
-            <span style={{display: "inline-flex", alignItems: "center", gap: "8px"}}>
-                {label}
-                <MythicActionButton
-                    size="small"
-                    variant="outlined"
-                    onClick={(event) => {
-                        event.stopPropagation();
-                        onChangeJSONStringSource(previousValue);
-                    }}
-                >
-                    Undo
-                </MythicActionButton>
-            </span>,
-            {autoClose: 8000}
-        );
-    }
     const onSelectJSONStringPreset = (presetValue) => {
         if(presetValue === ""){
             return;
@@ -517,9 +508,6 @@ export function CreatePayloadParameter({onChange, parameter_type, default_value,
         const previousValue = value ?? "";
         const presetLabel = ChoiceOptions.display_value_map[presetValue] || "preset";
         onChangeJSONStringSource(presetValue);
-        if(previousValue !== "" && previousValue !== presetValue){
-            showUndoSnackbar(`Loaded preset "${presetLabel}".`, previousValue);
-        }
     }
     const onConfigEditorUpload = async (evt) => {
         const file = evt.target.files?.[0];
@@ -586,9 +574,6 @@ export function CreatePayloadParameter({onChange, parameter_type, default_value,
     const onClearConfigEditor = () => {
         const previousValue = value ?? "";
         onChangeJSONStringSource("");
-        if(previousValue !== ""){
-            showUndoSnackbar("Config cleared.", previousValue);
-        }
     }
     const onCopyConfigToClipboard = async () => {
         const raw = value ?? "";
@@ -741,9 +726,9 @@ export function CreatePayloadParameter({onChange, parameter_type, default_value,
         if(value.includes("\n")){
             let new_values = value.split("\n");
             values = [...values, [default_value, ...new_values.slice(1)]];
-            values[index][1] = new_values[0];
+            values[index] = [values[index][0], new_values[0]];
         }else{
-            values[index][1] = value;
+            values[index] = [values[index][0], value];
         }
 
         setTypedArrayValue(values);
@@ -751,7 +736,7 @@ export function CreatePayloadParameter({onChange, parameter_type, default_value,
     }
     const onChangeTypedArrayChoice = (evt, index) => {
         let values = [...typedArrayValue];
-        values[index][0] = evt.target.value;
+        values[index] = [evt.target.value, values[index][1]];
         setTypedArrayValue(values);
         onChange(name, values, false);
     }

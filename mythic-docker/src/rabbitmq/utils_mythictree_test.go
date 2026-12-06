@@ -5,7 +5,33 @@ import (
 	"testing"
 
 	databaseStructs "github.com/its-a-feature/Mythic/database/structs"
+	"github.com/its-a-feature/Mythic/utils"
 )
+
+func TestBuildMythicTreeParentNodesWithShorterDisplayPath(t *testing.T) {
+	const browserName = "test_parent_paths"
+	customBrowserCacheMutex.Lock()
+	customBrowserCache[browserName] = customBrowser{Name: browserName, Type: databaseStructs.TREE_TYPE_FILE, Separator: "/"}
+	customBrowserCacheMutex.Unlock()
+	t.Cleanup(func() {
+		customBrowserCacheMutex.Lock()
+		delete(customBrowserCache, browserName)
+		customBrowserCacheMutex.Unlock()
+	})
+
+	path := utils.AnalyzedPath{PathPieces: []string{"root", "branch"}, PathSeparator: "/"}
+	displayPath := utils.AnalyzedPath{PathPieces: []string{"Root label"}, PathSeparator: "/"}
+	for _, reverse := range []bool{false, true} {
+		displayPath.ReverseCombine = reverse
+		nodes := buildMythicTreeParentNodes(path, displayPath, databaseStructs.Task{}, browserName)
+		if len(nodes) != 2 {
+			t.Fatalf("got %d parent nodes, want 2", len(nodes))
+		}
+		if string(nodes[0].DisplayPath) != "Root label" || len(nodes[1].DisplayPath) != 0 {
+			t.Errorf("reverse = %t: display paths = %q, %q", reverse, nodes[0].DisplayPath, nodes[1].DisplayPath)
+		}
+	}
+}
 
 func TestDedupeMythicTreeNodesMergesRepeatedKeys(t *testing.T) {
 	first := &databaseStructs.MythicTree{

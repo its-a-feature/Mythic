@@ -75,6 +75,7 @@ export function CreatePayloadBuildParametersTable(props){
                             payload_type={props.payload_type}
                             c2_profile_name={props.c2_name}
                             instance_name={props.instance_name}
+                            instanceSelection={props.instanceSelection}
                             returnAllDictValues={props.returnAllDictValues}
                             onChange={props.onChange}
                             getOtherParameters={getOtherParameters}

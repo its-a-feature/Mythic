@@ -1,10 +1,10 @@
-import React, {useState} from 'react';
+import React, {useRef, useState} from 'react';
 import {Stack, Typography} from '@mui/material';
 import {MythicActionButton} from '../../MythicComponents/MythicActionButton';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import MythicTextField from '../../MythicComponents/MythicTextField';
-import {useQuery, gql, useLazyQuery, useMutation} from '@apollo/client';
+import {useQuery, gql, useApolloClient, useMutation} from '@apollo/client';
 import {CreatePayloadC2ProfileParametersTable} from '../CreatePayload/CreatePayloadC2ProfileParametersTable';
 import {CreatePayloadBuildParametersTable} from '../CreatePayload/CreatePayloadBuildParametersTable';
 import FormControl from '@mui/material/FormControl';
@@ -268,13 +268,18 @@ const prepareBaseParameters = (parameters) => {
     return prepared;
 };
 
+const newInstance = {name: ""};
+
 export function SavedParameterInstancesDialog(props) {
     const isBuildParameterInstance = props.instanceType === "build";
     const [instanceName, setInstanceName] = useState("");
-    const [selectedInstance, setSelectedInstance] = useState("");
+    const [selection, setSelection] = useState(newInstance);
     const [createdInstances, setCreatedInstances] = useState([]);
     const [baseParameters, setBaseParameters] = useState([]);
-    const [currentParameters, setCurrentParameters] = useState([]);
+    const [{selection: loadedInstance, parameters: currentParameters}, setCurrentInstance] = useState({selection: newInstance, parameters: []});
+    const client = useApolloClient();
+    const instanceRequest = useRef(newInstance);
+    const selectedInstance = selection.name;
     const labels = isBuildParameterInstance ? {
         title: `Save an Instance of ${props.name}'s Build Parameters`,
         loadingDescription: "Fetching saved build parameter sets.",
@@ -302,8 +307,8 @@ export function SavedParameterInstancesDialog(props) {
             const parameters = prepareBaseParameters(isBuildParameterInstance ?
                 data.payloadtype_by_pk.buildparameters :
                 data.c2profile_by_pk.c2profileparameters);
-            setBaseParameters([...parameters]);
-            setCurrentParameters([...parameters]);
+            setBaseParameters(parameters);
+            setCurrentInstance({selection: newInstance, parameters});
             setCreatedInstances(isBuildParameterInstance ?
                 data.buildparameterinstance :
                 data.c2profile_by_pk.c2profileparametersinstances);
@@ -313,30 +318,11 @@ export function SavedParameterInstancesDialog(props) {
         },
         fetchPolicy: "network-only"
     });
-    const [getInstanceValues] = useLazyQuery(isBuildParameterInstance ? getBuildParameterInstanceQuery : getProfileInstanceQuery, {
-        onCompleted: (data) => {
-            try{
-                const rows = isBuildParameterInstance ? data.buildparameterinstance : data.c2profileparametersinstance;
-                const parameterKey = isBuildParameterInstance ? "buildparameter" : "c2profileparameter";
-                const updates = rows.map( (cur) => hydrateParameter(cur, parameterKey));
-                updates.sort( (a, b) => a.description < b.description ? -1 : 1);
-                setCurrentParameters(updates);
-            }catch(error){
-                console.log(error);
-            }
-
-        },
-        onError: (data) => {
-            snackActions.error("Failed to fetch instance data: " + data);
-            console.log(data);
-        },
-        fetchPolicy: "no-cache"
-    })
-    const [deleteInstance] = useMutation(isBuildParameterInstance ? deleteBuildParameterInstanceMutation : deleteC2InstanceMutation, {
+    const [deleteInstance, {loading: deletingInstance}] = useMutation(isBuildParameterInstance ? deleteBuildParameterInstanceMutation : deleteC2InstanceMutation, {
         onCompleted: () => {
-            setSelectedInstance("")
+            setSelection(newInstance);
             setInstanceName("");
-            setCurrentParameters([...baseParameters]);
+            setCurrentInstance({selection: newInstance, parameters: baseParameters});
             const updatedInstances = createdInstances.filter( (cur) => cur.instance_name !== selectedInstance);
             setCreatedInstances(updatedInstances);
             snackActions.success(labels.deleteSuccess);
@@ -345,6 +331,7 @@ export function SavedParameterInstancesDialog(props) {
             snackActions.error("Failed to delete instance: " + data);
         }
     });
+    const instanceActionsDisabled = selection !== loadedInstance || deletingInstance;
     const [createInstance] = useMutation(isBuildParameterInstance ? createBuildParameterInstanceMutation : createC2InstanceMutation, {
         onCompleted: (data) => {
             const result = isBuildParameterInstance ? data.createBuildParameterInstance : data.createC2Instance;
@@ -451,30 +438,48 @@ export function SavedParameterInstancesDialog(props) {
         const parameterName = isBuildParameterInstance ? first : second;
         const value = isBuildParameterInstance ? second : third;
         const error = isBuildParameterInstance ? third : fourth;
-        const updatedParams = currentParameters.map( (param) => {
-            if (param.name === parameterName){
-                return {...param, error, value, trackedValue: value}
+        setCurrentInstance(instance => {
+            if(instance.selection !== loadedInstance){
+                return instance;
             }
-            return param;
+            return {...instance, parameters: instance.parameters.map(param => (
+                param.name === parameterName ? {...param, error, value, trackedValue: value} : param
+            ))};
         });
-        setCurrentParameters(updatedParams);
     }
-    const onChangeCreatedInstanceName = (evt) => {
-        setSelectedInstance(evt.target.value);
-        setInstanceName(evt.target.value);
-        if(evt.target.value === ""){
-            setCurrentParameters([...baseParameters]);
-        }else{
-            setCurrentParameters([]);
-            if(isBuildParameterInstance){
-                getInstanceValues({variables: {name: evt.target.value, payload_type_id: props.id}});
-            }else{
-                getInstanceValues({variables: {name: evt.target.value, c2_profile_id: props.id}});
+    const onChangeCreatedInstanceName = async (evt) => {
+        const name = evt.target.value;
+        const request = {name};
+        instanceRequest.current = request;
+        setSelection(request);
+        setInstanceName(name);
+        if(name === ""){
+            setCurrentInstance({selection: request, parameters: baseParameters});
+            return;
+        }
+        try{
+            const {data} = await client.query({
+                query: isBuildParameterInstance ? getBuildParameterInstanceQuery : getProfileInstanceQuery,
+                variables: {name, [isBuildParameterInstance ? "payload_type_id" : "c2_profile_id"]: props.id},
+                fetchPolicy: "no-cache"
+            });
+            if(request === instanceRequest.current){
+                const rows = isBuildParameterInstance ? data.buildparameterinstance : data.c2profileparametersinstance;
+                const parameterKey = isBuildParameterInstance ? "buildparameter" : "c2profileparameter";
+                const parameters = rows.map(row => hydrateParameter(row, parameterKey));
+                parameters.sort((a, b) => a.description < b.description ? -1 : 1);
+                setCurrentInstance({selection: request, parameters});
+            }
+        }catch(error){
+            if(request === instanceRequest.current){
+                setSelection(loadedInstance);
+                setInstanceName(loadedInstance.name);
+                snackActions.error("Failed to fetch instance data: " + error);
+                console.log(error);
             }
         }
     }
     const deleteInstanceButton = () => {
-        setCurrentParameters([]);
         if(isBuildParameterInstance){
             deleteInstance({variables: {name: selectedInstance, payload_type_id: props.id}})
         }else{
@@ -529,7 +534,7 @@ export function SavedParameterInstancesDialog(props) {
     return (
         <React.Fragment>
             <DialogTitle id="form-dialog-title">{labels.title}</DialogTitle>
-            <DialogContent dividers={true}>
+            <DialogContent dividers={true} aria-busy={instanceActionsDisabled}>
                 <Typography style={{paddingBottom: "10px"}}>
                     {labels.helperText}
                 </Typography>
@@ -540,6 +545,7 @@ export function SavedParameterInstancesDialog(props) {
                             <Select
                                 style={{width: "100%"}}
                                 value={selectedInstance}
+                                disabled={deletingInstance}
                                 label="Select an Existing Instance"
                                 onChange={onChangeCreatedInstanceName}
                             >
@@ -558,9 +564,9 @@ export function SavedParameterInstancesDialog(props) {
                     </Grid>
                     <Grid size={{xs: 12, md: 4}}>
                         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" style={{minHeight: "56px"}}>
-                            <MythicActionButton compact tone="error" disabled={selectedInstance.length === 0} startIcon={<DeleteIcon fontSize="small" />} variant="outlined" onClick={deleteInstanceButton}>
+                            <MythicActionButton compact tone="error" disabled={selectedInstance.length === 0 || instanceActionsDisabled} startIcon={<DeleteIcon fontSize="small" />} variant="outlined" onClick={deleteInstanceButton}>
                                 Delete</MythicActionButton>
-                            <MythicActionButton compact tone="success" colorMode="always" disabled={selectedInstance.length === 0} startIcon={<IosShareIcon fontSize="small" />} variant="outlined" onClick={exportInstanceButton}>
+                            <MythicActionButton compact tone="success" colorMode="always" disabled={selectedInstance.length === 0 || instanceActionsDisabled} startIcon={<IosShareIcon fontSize="small" />} variant="outlined" onClick={exportInstanceButton}>
                                 Export</MythicActionButton>
                             <MythicActionButton compact tone="info" component="label" startIcon={<SystemUpdateAltIcon fontSize="small" />} variant="outlined">
                                 Import
@@ -572,19 +578,20 @@ export function SavedParameterInstancesDialog(props) {
                 {isBuildParameterInstance ? (
                     <CreatePayloadBuildParametersTable
                         buildParameters={currentParameters}
+                        instanceSelection={loadedInstance}
                         payload_type={props.name}
                         os={props.selected_os || ""}
                         onChange={updateParameter}
                     />
                 ) : (
-                    <CreatePayloadC2ProfileParametersTable {...props} returnAllDictValues={true} c2_name={props.name} c2profileparameters={currentParameters} onChange={updateParameter} />
+                    <CreatePayloadC2ProfileParametersTable {...props} returnAllDictValues={true} c2_name={props.name} c2profileparameters={currentParameters} instanceSelection={loadedInstance} onChange={updateParameter} />
                 )}
             </DialogContent>
             <MythicDialogFooter>
                 <MythicDialogButton onClick={props.onClose}>
                     Close
                 </MythicDialogButton>
-                <MythicDialogButton intent="primary" onClick={onConfigSubmit}>
+                <MythicDialogButton intent="primary" disabled={instanceActionsDisabled} onClick={onConfigSubmit}>
                     {selectedInstance.length > 0 ? (selectedInstance !== instanceName ? "Create": "Update") : ("Create")}
                 </MythicDialogButton>
             </MythicDialogFooter>

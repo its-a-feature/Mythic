@@ -3,6 +3,7 @@ package rabbitmq
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/its-a-feature/Mythic/database"
 	databaseStructs "github.com/its-a-feature/Mythic/database/structs"
@@ -20,7 +21,7 @@ type agentMessageStagingTranslator struct {
 	FinalMessage  *[]byte `json:"message" mapstructure:"message"`
 }
 
-func handleAgentMessageStagingTranslation(incoming *map[string]interface{}, uUIDInfo *cachedUUIDInfo) (*[]byte, error) {
+func handleAgentMessageStagingTranslation(incoming *map[string]interface{}, uUIDInfo *cachedUUIDInfo) ([]byte, error) {
 	// got message:
 	/*
 			# message back should have:
@@ -39,7 +40,15 @@ func handleAgentMessageStagingTranslation(incoming *map[string]interface{}, uUID
 	err := mapstructure.Decode(incoming, &agentMessage)
 	if err != nil {
 		logging.LogError(err, "Failed to decode agent message into struct")
-		return nil, errors.New(fmt.Sprintf("Failed to decode agent message into struct: %s", err.Error()))
+		return nil, fmt.Errorf("failed to decode agent message into struct: %w", err)
+	}
+	if agentMessage.FinalMessage == nil {
+		return nil, errors.New("translation staging response is missing a final message")
+	}
+	if uUIDInfo.MythicEncrypts && strings.EqualFold(agentMessage.CryptoType, "aes256_hmac") &&
+		(agentMessage.EncryptionKey == nil || len(*agentMessage.EncryptionKey) == 0 ||
+			agentMessage.DecryptionKey == nil || len(*agentMessage.DecryptionKey) == 0) {
+		return nil, errors.New("translation staging response is missing AES key material")
 	}
 	stagingDatabaseMessage.CryptoType = agentMessage.CryptoType
 	stagingDatabaseMessage.EncKey = agentMessage.EncryptionKey
@@ -52,7 +61,7 @@ func handleAgentMessageStagingTranslation(incoming *map[string]interface{}, uUID
 		VALUES (:session_id, :enc_key, :dec_key, :crypto_type, :payload_id, :staging_uuid)`, stagingDatabaseMessage)
 	if err != nil {
 		logging.LogError(err, "Failed to save staging information into database", "staginginfo", stagingDatabaseMessage)
-		return nil, errors.New(fmt.Sprintf("Failed to save staging information: %s", err.Error()))
+		return nil, fmt.Errorf("failed to save staging information: %w", err)
 	}
-	return agentMessage.FinalMessage, nil
+	return *agentMessage.FinalMessage, nil
 }

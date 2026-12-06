@@ -83,6 +83,9 @@ const MythicTextField = ({
     }, [debouncedLocalInput]);
     React.useEffect( () => {
         setLocalValue({value: value, event: null});
+        setLocalError(previousError => previousError && validate ? validate(value) : false);
+        // A new validator alone should leave pending edits intact.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [value]);
     const handleChange = (evt) => {
         const newValue = evt.target.value;
