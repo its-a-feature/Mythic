@@ -730,6 +730,9 @@ func (r *rabbitMQConnection) ReceiveFromRPCQueue(exchange string, queue string, 
 					responseMsgJson, err := json.Marshal(responseMsg)
 					if err != nil {
 						logging.LogError(err, "Failed to generate JSON for rpc response", "queue", queue)
+						if !ch.IsClosed() {
+							_ = ch.Nack(d.DeliveryTag, false, false)
+						}
 						continue
 					}
 					err = ch.Publish(

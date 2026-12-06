@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/viper"
 )
 
-const mythicServerVersion = "4.0.14"
+const mythicServerVersion = "4.0.15"
 
 type Config struct {
 	// server configuration

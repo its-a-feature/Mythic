@@ -194,12 +194,13 @@ VALUES (:total_chunks, :chunks_received, :complete, :is_payload, :filename, :ope
 			return
 		}
 		// make sure callbackConfig.PayloadType has callbackConfig.PayloadBuild parameters (and create if needed)
+		const selectBuildParameter = `SELECT id, crypto_type, parameter_type FROM buildparameter
+			WHERE name = $1 AND payload_type_id = $2`
 		for _, build := range callbackConfig.PayloadBuild {
 			buildParameter := databaseStructs.Buildparameter{Name: build.Name,
 				PayloadTypeID: payloadtype.ID,
 				Description:   build.Name}
-			err = database.DB.Get(&buildParameter, `SELECT id, crypto_type, parameter_type FROM buildparameter WHERE "name"=$1 AND payload_type_id=$2`,
-				buildParameter.Name, buildParameter.PayloadTypeID)
+			err = database.DB.Get(&buildParameter, selectBuildParameter, buildParameter.Name, buildParameter.PayloadTypeID)
 			if err != nil {
 				if err == sql.ErrNoRows {
 					// need to create the build parameter
@@ -220,17 +221,17 @@ VALUES (:total_chunks, :chunks_received, :complete, :is_payload, :filename, :ope
 					default:
 						buildParameter.ParameterType = rabbitmq.BUILD_PARAMETER_TYPE_STRING
 					}
-					statement, err = database.DB.PrepareNamed(`INSERT INTO buildparameter 
-					("name", payload_type_id, crypto_type, parameter_type) 
-					VALUES (:name, :payload_type_id, :crypto_type, :parameter_type) 
-					RETURNING id`,
+					err = database.DB.Get(&buildParameter.ID, `INSERT INTO buildparameter
+						(name, payload_type_id, crypto_type, parameter_type)
+						VALUES ($1, $2, $3, $4)
+						ON CONFLICT (payload_type_id, name) DO NOTHING
+						RETURNING id`, buildParameter.Name, buildParameter.PayloadTypeID,
+						buildParameter.IsCryptoType, buildParameter.ParameterType,
 					)
-					if err != nil {
-						logging.LogError(err, "Failed to create new build parameter statement")
-						c.JSON(http.StatusOK, gin.H{"status": "error", "error": err.Error()})
-						return
+					if errors.Is(err, sql.ErrNoRows) {
+						// Sync or another import created the definition after the first read.
+						err = database.DB.Get(&buildParameter, selectBuildParameter, buildParameter.Name, buildParameter.PayloadTypeID)
 					}
-					err = statement.Get(&buildParameter.ID, buildParameter)
 					if err != nil {
 						logging.LogError(err, "Failed to create build parameter")
 						c.JSON(http.StatusOK, gin.H{"status": "error", "error": err.Error()})

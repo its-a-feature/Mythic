@@ -232,6 +232,7 @@ select_permissions:
             - name
             - webhook
             - updated_at
+            - uuid
         filter:
             _and:
                 - id:
@@ -252,6 +253,7 @@ select_permissions:
             - name
             - webhook
             - updated_at
+            - uuid
         filter:
             _and:
                 - id:
@@ -274,6 +276,7 @@ select_permissions:
             - name
             - webhook
             - updated_at
+            - uuid
         filter:
             _and:
                 - id:
@@ -296,6 +299,7 @@ select_permissions:
             - name
             - webhook
             - updated_at
+            - uuid
         filter:
             _and:
                 - id:

@@ -8,6 +8,7 @@ import (
 
 type Operation struct {
 	ID          int               `db:"id"`
+	UUID        string            `db:"uuid" json:"-"`
 	Name        string            `db:"name"`
 	AdminID     int               `db:"admin_id"`
 	Complete    bool              `db:"complete"`

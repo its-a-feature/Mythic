@@ -11,6 +11,7 @@ import (
 	"github.com/its-a-feature/Mythic/database"
 	databaseStructs "github.com/its-a-feature/Mythic/database/structs"
 	"github.com/its-a-feature/Mythic/logging"
+	"github.com/lib/pq"
 )
 
 var (
@@ -761,48 +762,53 @@ func ProcessEventGroupConsumingContainersByEventGroup(eventgroupId int) {
 		}
 	}
 }
-func UpdateEventGroupConsumingContainersMappingByConsumingContainer(consumingContainer databaseStructs.ConsumingContainer) {
-	eventGroupConsumingContainers := []databaseStructs.EventGroupConsumingContainer{}
-	err := database.DB.Select(&eventGroupConsumingContainers, `SELECT * FROM eventgroupconsumingcontainer`)
-	if err != nil {
-		logging.LogError(err, "Failed to get event group consuming containers")
-		return
+func UpdateEventGroupConsumingContainersMappingByConsumingContainer(container databaseStructs.ConsumingContainer) error {
+	mappings := []databaseStructs.EventGroupConsumingContainer{}
+	if err := database.DB.Select(&mappings, `SELECT id, function_names FROM eventgroupconsumingcontainer
+		WHERE consuming_container_name = $1`, container.Name); err != nil {
+		return fmt.Errorf("fetch event group container mappings: %w", err)
 	}
-	for i, _ := range eventGroupConsumingContainers {
-		if consumingContainer.Name != eventGroupConsumingContainers[i].ConsumingContainerName {
+	if len(mappings) == 0 {
+		return nil
+	}
+	functionNames := map[string]bool{}
+	for _, subscription := range container.Subscriptions.StructStringValue() {
+		var function consumingContainerSubscriptionDefinition
+		if err := json.Unmarshal([]byte(subscription), &function); err != nil {
+			logging.LogError(err, "failed to parse name from subscription")
 			continue
 		}
-		if eventGroupConsumingContainers[i].ConsumingContainerID.Int64 == 0 {
-			eventGroupConsumingContainers[i].ConsumingContainerID.Int64 = int64(consumingContainer.ID)
-			eventGroupConsumingContainers[i].ConsumingContainerID.Valid = true
-		}
-		consumingContainerFunctions := consumingContainer.Subscriptions.StructStringValue()
-		containerFunctionNames := make([]string, len(consumingContainerFunctions))
-		for k, _ := range consumingContainerFunctions {
-			currentName := consumingContainerSubscriptionDefinition{}
-			err = json.Unmarshal([]byte(consumingContainerFunctions[k]), &currentName)
-			if err != nil {
-				logging.LogError(err, "failed to parse name from subscription")
-			} else {
-				containerFunctionNames[k] = currentName.Name
-			}
-		}
-		eventGroupConsumingContainers[i].AllFunctionsAvailable = true
-		for _, neededFuncName := range eventGroupConsumingContainers[i].FunctionNames.StructStringValue() {
-			if !slices.Contains(containerFunctionNames, neededFuncName) {
-				eventGroupConsumingContainers[i].AllFunctionsAvailable = false
-			}
-		}
-		_, err = database.DB.NamedExec(`UPDATE eventgroupconsumingcontainer SET
-					consuming_container_id=:consuming_container_id, all_functions_available=:all_functions_available
-					WHERE id=:id`, eventGroupConsumingContainers[i])
-		if err != nil {
-			logging.LogError(err, "Failed to update event group consuming container")
-		}
-		_, err = database.DB.Exec(`UPDATE eventgroup SET updated_at=$1 WHERE id=$2`,
-			time.Now().UTC(), eventGroupConsumingContainers[i].EventGroupID)
-		if err != nil {
-			logging.LogError(err, "Failed to update event group")
-		}
+		functionNames[function.Name] = true
 	}
+	ids := make([]int, 0, len(mappings))
+	availability := make([]bool, 0, len(mappings))
+	for _, mapping := range mappings {
+		available := true
+		for _, name := range mapping.FunctionNames.StructStringValue() {
+			if !functionNames[name] {
+				available = false
+				break
+			}
+		}
+		ids = append(ids, mapping.ID)
+		availability = append(availability, available)
+	}
+
+	// Advance the UI's event group cursor when a mapping changes.
+	_, err := database.DB.Exec(`WITH changed AS (
+		UPDATE eventgroupconsumingcontainer AS mapping
+		SET consuming_container_id = COALESCE(NULLIF(mapping.consuming_container_id, 0), $1),
+			all_functions_available = incoming.available
+		FROM unnest($2::integer[], $3::boolean[]) AS incoming(id, available)
+		WHERE mapping.id = incoming.id
+			AND (mapping.consuming_container_id IS NULL OR mapping.consuming_container_id = 0
+				OR mapping.all_functions_available IS DISTINCT FROM incoming.available)
+		RETURNING mapping.eventgroup_id
+	)
+	UPDATE eventgroup SET updated_at = $4 WHERE id IN (SELECT eventgroup_id FROM changed)`,
+		container.ID, pq.Array(ids), pq.Array(availability), time.Now().UTC())
+	if err != nil {
+		return fmt.Errorf("update event group container mappings: %w", err)
+	}
+	return nil
 }

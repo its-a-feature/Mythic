@@ -1,6 +1,7 @@
 package rabbitmq
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -82,23 +83,33 @@ func trSync(in TrSyncMessage) error {
 		return errors.New(fmt.Sprintf("%s's version, %s, isn't supported. Only versions >= %s and < %s are supported. \nThis likely means your PyPi or Golang library is out of date compared to the Mythic server.",
 			in.Name, in.ContainerVersion, validContainerVersionMin, validContainerVersionMax))
 	}
-	err := database.DB.Get(&translationDatabase, `SELECT id 
-		FROM translationcontainer
-		WHERE "name" = $1`, in.Name)
-	_, err = database.DB.NamedExec(`INSERT INTO translationcontainer 
-    	("name", deleted, container_running, description, author, semver) VALUES (:name, :deleted, :container_running, :description, :author, :semver)
-    	ON CONFLICT ("name") DO UPDATE SET deleted=false, container_running=true, description=:description, author=:author, semver=:semver`, translationDatabase)
+	err := database.DB.Get(&translationDatabase.ID, `INSERT INTO translationcontainer AS current
+		(name, deleted, container_running, description, author, semver) VALUES ($1, false, true, $2, $3, $4)
+		ON CONFLICT (name) DO UPDATE SET
+			deleted = false, container_running = true,
+			description = EXCLUDED.description, author = EXCLUDED.author, semver = EXCLUDED.semver
+		WHERE current.deleted OR NOT current.container_running
+			OR (current.description, current.author, current.semver) IS DISTINCT FROM
+				(EXCLUDED.description, EXCLUDED.author, EXCLUDED.semver)
+		RETURNING id`, in.Name, in.Description, in.Author, in.SemVer)
+	if errors.Is(err, sql.ErrNoRows) {
+		// The conflict handler skipped the update because the row already matches.
+		err = database.DB.Get(&translationDatabase.ID, `SELECT id FROM translationcontainer WHERE name = $1`, in.Name)
+	}
 	if err != nil {
 		logging.LogError(err, "Failed to sync translation container")
 		return err
 	}
-	err = database.DB.Get(&translationDatabase.ID, `SELECT id FROM translationcontainer WHERE "name"=$1`, translationDatabase.Name)
-	if err != nil {
-		logging.LogError(err, "Failed to get translation information back after creation")
-		return err
-	}
 	checkContainerStatusAddTrChannel <- translationDatabase
 	go CreateAPITokenAndSendOnStartMessage(translationDatabase.Name)
-	go reSyncPayloadTypes()
+	go func() {
+		if _, err := database.DB.Exec(`UPDATE payloadtype SET translation_container_id = $1
+			WHERE supported_translation_container = $2 AND translation_container_id IS DISTINCT FROM $1`,
+			translationDatabase.ID, translationDatabase.Name); err != nil {
+			logging.LogError(err, "Failed to update payload type translation mapping")
+			return
+		}
+		InvalidateAllCachedUUIDInfo()
+	}()
 	return nil
 }
