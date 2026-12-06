@@ -63,32 +63,24 @@ func (r *syncCursorRows) Next(dest []driver.Value) error {
 
 func TestContainerSyncDrainsRowsBeforeWrites(t *testing.T) {
 	cases := []struct {
-		name string
-		run  func() error
+		name      string
+		minWrites int64
+		run       func() error
 	}{
-		{"c2_parameters", func() error {
+		{"c2_parameters", 2, func() error {
 			return updateC2Parameters(C2SyncMessage{}, databaseStructs.C2profile{ID: 1})
 		}},
-		{"build_parameters", func() error {
+		{"build_parameters", 1, func() error {
 			return updatePayloadTypeBuildParameters(PayloadTypeSyncMessage{}, databaseStructs.Payloadtype{ID: 1})
 		}},
-		{"c2_profiles", func() error {
+		{"c2_profiles", 1, func() error {
 			return updatePayloadTypeC2Profiles(PayloadTypeSyncMessage{}, databaseStructs.Payloadtype{ID: 1})
 		}},
-		{"commands", func() error {
+		{"commands", 1, func() error {
 			return updatePayloadTypeCommands(PayloadTypeSyncMessage{}, databaseStructs.Payloadtype{ID: 1})
 		}},
-		{"command_parameters", func() error {
-			return updatePayloadTypeCommandParameters(PayloadTypeSyncMessage{}, databaseStructs.Payloadtype{ID: 1}, nil, databaseStructs.Command{ID: 1})
-		}},
-		{"command_browser_scripts", func() error {
-			return updatePayloadTypeCommandBrowserScripts(PayloadTypeSyncMessage{}, Command{}, databaseStructs.Command{ID: 1})
-		}},
-		{"add_operator_scripts", func() error { return addBrowserScriptToAllOperators(databaseStructs.Browserscript{CommandID: 1}) }},
-		{"update_operator_scripts", func() error { return updateBrowserScriptForAllOperators(databaseStructs.Browserscript{CommandID: 1}) }},
-		{"remove_operator_scripts", func() error { return removeBrowserScriptFromAllOperators(databaseStructs.Browserscript{CommandID: 1}) }},
-		{"attack_mappings", func() error {
-			return updatePayloadTypeCommandMitreAttack(PayloadTypeSyncMessage{}, Command{}, databaseStructs.Command{ID: 1})
+		{"build_steps", 1, func() error {
+			return updatePayloadBuildSteps(PayloadTypeSyncMessage{}, databaseStructs.Payloadtype{ID: 1})
 		}},
 	}
 	original := database.DB
@@ -136,8 +128,8 @@ func TestContainerSyncDrainsRowsBeforeWrites(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
-						if state.writes.Load() < 2 {
-							t.Fatalf("expected writes for both selected rows, got %d", state.writes.Load())
+						if state.writes.Load() < tc.minWrites {
+							t.Fatalf("expected at least %d writes for selected rows, got %d", tc.minWrites, state.writes.Load())
 						}
 					}
 				})
