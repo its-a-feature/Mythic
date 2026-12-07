@@ -3,7 +3,7 @@ import React, {} from 'react';
 import {
     EventStepInstanceRenderDialog,
     EventStepUserInteractionDialog,
-    eventingUserInteractionStatuses, EventGroupInstanceDetailDialog
+    eventingUserInteractionStatuses,
 } from "./EventStepRender";
 import {MythicStatusChip} from "../../MythicComponents/MythicStatusChip";
 import {toLocalTime} from "../../utilities/Time";
@@ -33,6 +33,7 @@ import {
 } from "../../MythicComponents/MythicResizableGrid/GridColumnFilterDialog";
 import {Dropdown, DropdownMenuItem} from "../../MythicComponents/MythicNestedMenus";
 import {MythicTimestamp} from "../../MythicComponents/MythicTimestamp";
+import {EventGroupInstanceDetailDialog} from "./EventGroupInstanceDetailDialog";
 
 const cancelEventGroupInstanceMutation = gql(`
 mutation cancelEventGroupInstanceMutation($eventgroupinstance_id: Int!){

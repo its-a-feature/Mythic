@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/its-a-feature/Mythic/authorization"
 	"github.com/its-a-feature/Mythic/database"
 	databaseStructs "github.com/its-a-feature/Mythic/database/structs"
 	"github.com/jmoiron/sqlx"
@@ -90,18 +91,21 @@ func (credentialTaskReferenceProvider) BatchResolveTaskReferences(context taskRe
 	// Right now a check here doesn't help because you can just read an agent's parameters
 	// for any task and see the expansion anyway. This will need more context, potentially
 	// also blocking agent parameters behind credential.value.read as well
+
+	grants := context.AuthContext.ScopeSet()
+	table := authorization.Current.Tables["credential"]
+	permission := table.Policy.Read.Permission
+	if permission != "" && !grants[authorization.SCOPE_ALL] && !grants[permission] {
+		return nil, fmt.Errorf("missing required scope: %s", permission)
+	}
 	/*
-		table := authorization.Current.Tables["credential"]
-		if permission := table.Policy.Read.Permission; permission != "" && !context.Scopes[authorization.SCOPE_ALL] && !context.Scopes[permission] {
-			return nil, fmt.Errorf("missing required scope: %s", permission)
-		}
 		for _, reference := range references {
 			if reference.Field != "" && reference.Field != "credential" {
 				continue
 			}
 			for _, rule := range table.Policy.FieldReads {
 				for _, field := range rule.Fields {
-					if field.Column == "credential" && !context.Scopes[authorization.SCOPE_ALL] && !context.Scopes[rule.Permission] {
+					if field.Column == "credential" && !grants[authorization.SCOPE_ALL] && !grants[rule.Permission] {
 						return nil, fmt.Errorf("missing required scope: %s", rule.Permission)
 					}
 				}

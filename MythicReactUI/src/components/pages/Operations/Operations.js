@@ -30,7 +30,6 @@ export function Operations({me}) {
 
     return (
         <MythicPageBody>
-            <MythicPageHeader title="Operations" />
             <MythicPageTabs value={section} onChange={changeSection} aria-label="Operations sections">
                 <Tab label="Operations" value={directory} {...a11yProps(directory)} />
                 <Tab label="Command Block Lists" value={blockLists} {...a11yProps(blockLists)} />

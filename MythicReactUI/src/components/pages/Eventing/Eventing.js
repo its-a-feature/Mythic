@@ -1,16 +1,13 @@
 import React from 'react';
 import { gql, useSubscription, useQuery } from '@apollo/client';
-import {snackActions} from '../../utilities/Snackbar';
 import List from '@mui/material/List';
 import Divider from '@mui/material/Divider';
 import ListItem from '@mui/material/ListItem';
 import TextField from '@mui/material/TextField';
 import InputAdornment from '@mui/material/InputAdornment';
 import {EventGroupTable} from "./EventGroupTable";
-import {UploadEventFile} from "../../MythicComponents/MythicFileUpload";
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import VisibilityIcon from '@mui/icons-material/Visibility';
-import CloudUploadIcon from '@mui/icons-material/CloudUpload';
 import SearchIcon from '@mui/icons-material/Search';
 import {MythicDialog} from "../../MythicComponents/MythicDialog";
 import {TestEventGroupFileDialog} from "./CreateEventWorkflowDialog";
@@ -23,6 +20,8 @@ import {MythicPageHeader, MythicPageHeaderChip} from "../../MythicComponents/Myt
 import {MythicChip, SquareChip} from "../../MythicComponents/MythicChip";
 import {MythicStatusChip} from "../../MythicComponents/MythicStatusChip";
 import {MythicActionButton} from "../../MythicComponents/MythicActionButton";
+import FileUploadIcon from "@mui/icons-material/FileUpload";
+import {ImportEventingWorkflowDialog} from "./ImportEventingWorkflowDialog";
 
 const get_eventgroups = gql`
 query GetEventGroups {
@@ -186,6 +185,7 @@ const getEventGroupTone = (statusKey) => statusKey === "runnable" ? "success" :
     statusKey === "needs_approval" ? "warning" : statusKey === "deleted" ? "error" : statusKey === "all" ? "info" : "neutral";
 export function Eventing({me}){
     const [openTestModal, setOpenTestModal] = React.useState(false);
+    const [openImport, setOpenImport] = React.useState(false);
     const [openCreateEventingStepper, setOpenCreateEventingStepper] = React.useState(false);
     const [eventgroups, setEventgroups] = React.useState([]);
     const [showDeleted, setShowDeleted] = React.useState(false);
@@ -244,19 +244,6 @@ export function Eventing({me}){
             })
         }
     });
-    const onFileChange = async (evt) => {
-        for(let i = 0; i < evt.target.files.length; i++){
-            let uploadStatus = await UploadEventFile(evt.target.files[i], "New Eventing Workflow");
-            if(!uploadStatus){
-                snackActions.error("Failed to upload file");
-                continue
-            }
-            if(uploadStatus.status === "error"){
-                snackActions.error(uploadStatus.error);
-            }
-        }
-        evt.target.value = null;
-    }
     const onCloseStepper = (e, success) => {
         if(success === true){
             setOpenCreateEventingStepper(false);
@@ -342,12 +329,17 @@ export function Eventing({me}){
                 actions={
                     <>
                         <MythicActionButton
-                            tone="info"
-                            variant="outlined"
-                            icon={<CloudUploadIcon fontSize="small" />}>
-                            Upload
-                            <input onChange={onFileChange} type="file" multiple hidden/>
+                            colorMode="hover"
+                            icon={<FileUploadIcon />}
+                            onClick={() => setOpenImport(true)}>
+                            Import
                         </MythicActionButton>
+                        {openImport &&
+                            <MythicDialog fullWidth={true} maxWidth="sm" open={openImport}
+                                          onClose={()=>{setOpenImport(false);}}
+                                          innerDialog={<ImportEventingWorkflowDialog onClose={()=>{setOpenImport(false);}} />}
+                            />
+                        }
                         <MythicActionButton
                             tone="success"
                             variant="outlined"

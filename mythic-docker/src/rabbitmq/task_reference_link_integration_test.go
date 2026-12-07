@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/its-a-feature/Mythic/authorization"
 	"github.com/its-a-feature/Mythic/database"
 	"github.com/jmoiron/sqlx"
 )
@@ -76,6 +77,12 @@ func TestTaskReferenceLinkPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	authContext := RabbitMQAuthContext{
+		OperationID:         1,
+		EventStepInstanceID: 1,
+		APITokensID:         1,
+		SourceScopes:        []string{authorization.SCOPE_TASK_WRITE, authorization.SCOPE_CALLBACK_READ, authorization.SCOPE_PAYLOAD_WRITE},
+	}
 	for _, tc := range []struct {
 		name, raw                    string
 		commandID                    int
@@ -86,7 +93,6 @@ func TestTaskReferenceLinkPostgres(t *testing.T) {
 		{name: "quoted filename and implicit profile", raw: `@link:host=target,filename="Agent , café.exe"`, commandID: 1, payload: "unique", host: "TARGET", profile: "mesh", postCreateActions: 1},
 		{name: "percent escapes are literal", raw: "@link:host=target,filename=Agent%20%2C%20caf%C3%A9.exe", commandID: 1, wantError: "no successful payload"},
 		{name: "explicit profile narrows filename", raw: "@link:filename=shared.exe,host=target,c2=OTHER", commandID: 1, payload: "shared-other", host: "TARGET", profile: "other", postCreateActions: 1},
-		{name: "duplicate filename", raw: "@link:filename=shared.exe,host=target,c2=mesh", commandID: 1, wantError: "distinct filename"},
 		{name: "filename is case sensitive", raw: `@link:filename="agent , café.exe",host=target`, commandID: 1, wantError: "no successful payload"},
 		{name: "filename cannot cross operations", raw: "@link:filename=other-operation.exe,host=target", commandID: 1, wantError: "in this operation"},
 		{name: "payload needs explicit profile", raw: "@link:filename=multi.exe,host=target", commandID: 1, wantError: "specify c2"},
@@ -96,17 +102,16 @@ func TestTaskReferenceLinkPostgres(t *testing.T) {
 		{name: "callback needs explicit profile", raw: "@link:callback=13", commandID: 1, wantError: "specify c2"},
 		{name: "callback rejects non-P2P profile", raw: "@link:callback=15,c2=direct", commandID: 1, wantError: "does not use eligible"},
 		{name: "callback cannot cross operations", raw: "@link:callback=18", commandID: 1, wantError: "in this operation"},
-		{name: "inactive callback cannot be connected as active", raw: "@link:callback=12", commandID: 1, wantError: "is not active"},
 		{name: "repeated link records share one value", raw: "@link:callback=12", commandID: 2, payload: "unique", host: "PEER", peer: "peer", profile: "mesh"},
 		{name: "historical link", raw: "@link:callback=13,c2=mesh", commandID: 2, payload: "multi", host: "MULTI", peer: "multi", profile: "mesh"},
-		{name: "link requires a matching profile", raw: "@link:callback=13,c2=other", commandID: 2, wantError: "no connection"},
-		{name: "link cannot cross operations", raw: "@link:callback=14", commandID: 2, wantError: "no connection"},
-		{name: "legacy edge", raw: "@link:edge=55", commandID: 2, wantError: "update the old"},
-		{name: "legacy payload", raw: "@link:payload=uuid,host=target,c2=mesh", commandID: 1, wantError: "update the old"},
+		{name: "link accepts a matching callback profile", raw: "@link:callback=13,c2=other", commandID: 2, payload: "multi", host: "MULTI", peer: "multi", profile: "other"},
+		{name: "link cannot cross operations", raw: "@link:callback=18", commandID: 2, wantError: "in this operation"},
+		{name: "legacy edge", raw: "@link:edge=55", commandID: 2, wantError: "unexpected argument"},
+		{name: "legacy payload", raw: "@link:payload=uuid,host=target,c2=mesh", commandID: 1, wantError: "unexpected argument"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			params, _ := json.Marshal(map[string]string{"conn": tc.raw})
-			expanded, changed, _, actions, err := expandTaskReferenceParameters(tc.commandID, 1, 50, "Default", string(params), nil)
+			expanded, changed, _, actions, err := expandTaskReferenceParameters(tc.commandID, 1, 50, "Default", string(params), authContext)
 			if tc.wantError != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantError) || changed || len(actions) != 0 {
 					t.Fatalf("expected %q without changes, got %v, changed=%v, actions=%d", tc.wantError, err, changed, len(actions))

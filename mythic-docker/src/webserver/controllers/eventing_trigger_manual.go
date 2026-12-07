@@ -2,6 +2,7 @@ package webcontroller
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -140,17 +141,17 @@ func EventingTriggerManualBulkWebhook(c *gin.Context) {
 			resolvedContexts = append(resolvedContexts, resolvedTriggerContext{key: input.Input.TriggerContextType, id: id})
 		}
 	}
+	authContext := authentication.RabbitMQAuthContextFromGin(c)
 	go func() {
 		for _, context := range resolvedContexts {
-			localKeywordEnvData := make(map[string]interface{}, len(input.Input.KeywordEnvData))
-			for key, value := range input.Input.KeywordEnvData {
-				localKeywordEnvData[key] = value
-			}
+			localKeywordEnvData := make(map[string]any, len(input.Input.KeywordEnvData))
+			maps.Copy(localKeywordEnvData, input.Input.KeywordEnvData)
 			localKeywordEnvData[context.key] = context.id
 			rabbitmq.EventingChannel <- rabbitmq.EventNotification{
 				EventGroupID:   input.Input.EventGroupID,
-				OperationID:    operatorOperation.CurrentOperation.ID,
-				OperatorID:     operatorOperation.CurrentOperator.ID,
+				OperationID:    authContext.OperationID,
+				OperatorID:     authContext.OperatorID,
+				APITokensID:    authContext.APITokensID,
 				Trigger:        eventing.TriggerManual,
 				KeywordEnvData: localKeywordEnvData,
 			}

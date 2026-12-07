@@ -500,7 +500,7 @@ function EventGroupWorkflowOverview({
                 <div className="mythic-eventing-workflow-action-group flex flex-column gap-3 min-w-0">
                     <span className="mythic-eventing-workflow-overview-label text-2xs font-800 leading-115 text-muted">Workflow actions</span>
                     <div className="mythic-eventing-workflow-button-row items-center flex flex-wrap gap-3 min-w-0">
-                        {selectedEventGroup?.trigger === "manual" &&
+                        {["cron", "manual"].includes(selectedEventGroup?.trigger) &&
                             <MythicActionButton
                                 compact
                                 tone="success"
@@ -511,6 +511,7 @@ function EventGroupWorkflowOverview({
                                 Run
                             </MythicActionButton>
                         }
+
                         {keywords.length > 0 &&
                             <MythicActionButton
                                 compact

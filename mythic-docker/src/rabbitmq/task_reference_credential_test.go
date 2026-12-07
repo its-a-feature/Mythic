@@ -26,17 +26,17 @@ func TestCredentialTaskReferencesReachLookupWithoutScopeChecks(t *testing.T) {
 
 	for _, test := range []struct {
 		name, field string
-		scopes      map[string]bool
+		scopes      []string
 	}{
 		{name: "metadata without scopes", field: "account"},
 		{name: "raw value without scopes", field: "credential"},
 		{name: "structured value without scopes"},
-		{name: "raw value with read scope", field: "credential", scopes: map[string]bool{authorization.SCOPE_CREDENTIAL_READ: true}},
-		{name: "structured value with read scope", scopes: map[string]bool{authorization.SCOPE_CREDENTIAL_READ: true}},
+		{name: "raw value with read scope", field: "credential", scopes: []string{authorization.SCOPE_CREDENTIAL_READ}},
+		{name: "structured value with read scope", scopes: []string{authorization.SCOPE_CREDENTIAL_READ}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := (credentialTaskReferenceProvider{}).BatchResolveTaskReferences(
-				taskReferenceResolveContext{OperationID: 7, Scopes: test.scopes},
+				taskReferenceResolveContext{OperationID: 7, AuthContext: RabbitMQAuthContext{OperationID: 7, SourceScopes: test.scopes}},
 				[]taskReference{{Keyword: "cred", Selector: "1", Field: test.field}},
 			)
 			if err == nil || !strings.Contains(err.Error(), "failed to resolve credential references: sql: database is closed") {

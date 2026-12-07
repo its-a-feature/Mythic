@@ -83,10 +83,6 @@ export function Search(props){
     }
     return (
       <MythicPageBody>
-          <MythicPageHeader
-            title={"Search"}
-            subtitle={"Pivot across callbacks, tasks, files, payloads, credentials, and operation artifacts."}
-          />
           <MythicPageTabs
               value={value}
               onChange={handleChange}

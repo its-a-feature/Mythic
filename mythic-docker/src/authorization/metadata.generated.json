@@ -2341,6 +2341,7 @@
         "id": "id",
         "name": "name",
         "updated_at": "updated_at",
+        "uuid": "uuid",
         "webhook": "webhook"
       },
       "computed": {},
@@ -2356,6 +2357,7 @@
         "id": "ID",
         "name": "Name",
         "updated_at": "UpdatedAt",
+        "uuid": "-",
         "webhook": "Webhook"
       }
     },

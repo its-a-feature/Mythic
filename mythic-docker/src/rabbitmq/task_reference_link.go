@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/its-a-feature/Mythic/authorization"
 	"github.com/its-a-feature/Mythic/database"
 	databaseStructs "github.com/its-a-feature/Mythic/database/structs"
 	"github.com/jmoiron/sqlx"
@@ -107,6 +108,7 @@ func (linkTaskReferenceProvider) ValidateReference(reference taskReference, stru
 }
 
 func (provider linkTaskReferenceProvider) BatchResolveTaskReferences(context taskReferenceResolveContext, references []taskReference) (map[taskReference]taskReferenceResolvedValue, error) {
+	grants := context.AuthContext.ScopeSet()
 	resolved := make(map[taskReference]taskReferenceResolvedValue, len(references))
 	for _, reference := range references {
 		args, err := parseLinkTaskReferenceArguments(reference.Selector)
@@ -117,12 +119,16 @@ func (provider linkTaskReferenceProvider) BatchResolveTaskReferences(context tas
 		if err != nil {
 			return nil, err
 		}
-		var resolvedValue taskReferenceResolvedValue
+		resolveReference := provider.resolvePayloadReference
+		requiredScope := authorization.SCOPE_PAYLOAD_READ
 		if referenceKind == taskReferenceLinkKindCallback {
-			resolvedValue, err = provider.resolveCallbackReference(context, reference, args)
-		} else {
-			resolvedValue, err = provider.resolvePayloadReference(context, reference, args)
+			resolveReference = provider.resolveCallbackReference
+			requiredScope = authorization.SCOPE_CALLBACK_READ
 		}
+		if !grants[authorization.SCOPE_ALL] && !grants[requiredScope] {
+			return nil, fmt.Errorf("missing required scope: %s", requiredScope)
+		}
+		resolvedValue, err := resolveReference(context, reference, args)
 		if err != nil {
 			return nil, err
 		}

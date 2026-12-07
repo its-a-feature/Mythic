@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/its-a-feature/Mythic/eventing"
 	"github.com/its-a-feature/Mythic/logging"
 	"github.com/its-a-feature/Mythic/utils"
+	"github.com/jmoiron/sqlx"
 	"github.com/mitchellh/mapstructure"
 	"golang.org/x/exp/slices"
 )
@@ -413,9 +415,7 @@ func findEventGroupsToStart(eventNotification EventNotification) {
 	if eventNotification.TagID > 0 {
 		triggerMetadata["tag_id"] = eventNotification.TagID
 	}
-	for key, val := range eventNotification.Outputs {
-		triggerMetadata[key] = val
-	}
+	maps.Copy(triggerMetadata, eventNotification.Outputs)
 	if eventNotification.ResponseInterceptData != "" {
 		triggerMetadata["user_output"] = eventNotification.ResponseInterceptData
 	}
@@ -585,9 +585,7 @@ func findEventGroupsToStart(eventNotification EventNotification) {
 func getStepInstanceOutputs(eventNotification EventNotification, eventStepInstance databaseStructs.EventStepInstance) map[string]interface{} {
 	output := eventStepInstance.EventStep.Outputs.StructValue()
 	actionOutputData := make(map[string]interface{})
-	for key, val := range eventNotification.Outputs {
-		output[key] = val
-	}
+	maps.Copy(output, eventNotification.Outputs)
 	switch eventStepInstance.EventStep.Action {
 	case eventing.ActionPayloadCreate:
 		payload := databaseStructs.Payload{ID: eventNotification.PayloadID}
@@ -863,7 +861,7 @@ func findNextStepToStartAndStartIt(eventSteps []databaseStructs.EventStepInstanc
 	finalGroupInstanceStatus := eventing.EventGroupInstanceStatusSuccess
 	for allCurrentStepsAreDone {
 		// make sure all steps of the current order are done before trying to start
-		for i := 0; i < len(eventSteps); i++ {
+		for i := range eventSteps {
 			if eventStepStatusBlocksOrder(eventSteps[i].Status) && eventSteps[i].Order == currentStepOrder {
 				allCurrentStepsAreDone = false
 			}
@@ -899,7 +897,7 @@ func findNextStepToStartAndStartIt(eventSteps []databaseStructs.EventStepInstanc
 		}
 	}
 
-	for i := 0; i < len(eventSteps); i++ {
+	for i := range eventSteps {
 		// if the current step is queued and part of order 1+
 		if eventSteps[i].Status == eventing.EventGroupInstanceStatusQueued {
 			allDependsOnCompleted := true
@@ -907,7 +905,7 @@ func findNextStepToStartAndStartIt(eventSteps []databaseStructs.EventStepInstanc
 				// get all the current step's depends_on values
 				dependsOn := eventSteps[i].EventStep.DependsOn.StructStringValue()
 				// loop through all the steps and see if each one matching a depends_on name has an end timestamp set
-				for j := 0; j < len(eventSteps); j++ {
+				for j := range eventSteps {
 					if slices.Contains(dependsOn, eventSteps[j].EventStep.Name) {
 						if !eventSteps[j].EndTimestamp.Valid {
 							allDependsOnCompleted = false
@@ -930,7 +928,7 @@ func findNextStepToStartAndStartIt(eventSteps []databaseStructs.EventStepInstanc
 		}
 	}
 	// lastly check if any steps are still running / queued
-	for i := 0; i < len(eventSteps); i++ {
+	for i := range eventSteps {
 		if eventStepStatusBlocksOrder(eventSteps[i].Status) {
 			// something is still running or about to run
 			return nil
@@ -1257,7 +1255,7 @@ func resolveUserInteractionStepOutputReference(sourceReference string, allEventS
 	}
 	stepName := sourcePieces[0]
 	outputName := sourcePieces[1]
-	for i := 0; i < len(allEventSteps); i++ {
+	for i := range allEventSteps {
 		if allEventSteps[i].EventStep.Name != stepName {
 			continue
 		}
@@ -1312,8 +1310,10 @@ func eventStepTryGetInputAPITokenScopes(value interface{}) ([]string, bool, erro
 
 func createEventStepAPIToken(eventStepInstance databaseStructs.EventStepInstance, scopes []string, authContext RabbitMQAuthContext) (string, error) {
 	token := databaseStructs.Apitokens{
-		OperatorID: eventStepInstance.OperatorID, OperationID: eventStepInstance.OperationID,
-		CreatedBy: eventStepInstance.OperatorID, TokenType: mythicjwt.AUTH_METHOD_EVENT, Active: true,
+		OperatorID:  eventStepInstance.OperatorID,
+		OperationID: eventStepInstance.OperationID,
+		CreatedBy:   eventStepInstance.OperatorID,
+		TokenType:   mythicjwt.AUTH_METHOD_EVENT, Active: true,
 		Name: fmt.Sprintf("Generated Event API Token for step %q", eventStepInstance.EventStep.Name),
 	}
 	token.EventStepInstanceID.Valid = true
@@ -1596,36 +1596,21 @@ func rabbitMQAuthContextForEventStepInstance(step databaseStructs.EventStepInsta
 		logging.LogError(err, "failed to resolve workflow authorization")
 		return context
 	}
-	if context.APITokensID == 0 {
-		var current struct {
-			Admin bool   `db:"admin"`
-			Role  string `db:"view_mode"`
-		}
-		err = database.DB.Get(&current, `SELECT o.admin,COALESCE(m.view_mode,'') view_mode FROM operator o
-   LEFT JOIN operatoroperation m ON m.operator_id=o.id AND m.operation_id=$2
-   WHERE o.id=$1 AND o.active AND NOT o.deleted AND (o.admin OR m.id IS NOT NULL)`, step.OperatorID, step.OperationID)
-		if err != nil || !current.Admin && current.Role == database.OPERATOR_OPERATION_VIEW_MODE_SPECTATOR {
-			return context
-		}
-		context.SourceScopes = []string{authorization.SCOPE_ALL}
-		return context
+	authority := database.APITokenScopesOperationIDAndOperator{Scopes: []string{authorization.SCOPE_ALL}}
+	if context.APITokensID != 0 {
+		authority, err = database.LookupAPITokenAuthority(context.APITokensID, context.OperationID)
+	} else {
+		err = sqlx.Get(database.DB, &authority, `SELECT 
+    	o.id operator_id, o.admin, COALESCE(m.view_mode,'') view_mode
+		FROM operator o
+		LEFT JOIN operatoroperation m ON m.operator_id=o.id AND m.operation_id=$2
+		WHERE o.id=$1 AND o.active AND NOT o.deleted AND (o.admin OR m.id IS NOT NULL)`, context.OperatorID, context.OperationID)
 	}
-
-	authority, err := database.GetAPITokenScopesWithOperationID(context.APITokensID, step.OperationID)
 	if err != nil {
-		logging.LogError(err, "workflow credential is revoked")
+		logging.LogError(err, "failed to resolve workflow authority")
 		return context
 	}
-	context.SourceScopes = []string{}
-	for _, scope := range authority.Scopes {
-		if !authority.Admin &&
-			authority.Role == database.OPERATOR_OPERATION_VIEW_MODE_SPECTATOR &&
-			strings.HasSuffix(scope, ".write") &&
-			scope != authorization.SCOPE_APITOKEN_WRITE {
-			continue
-		}
-		context.SourceScopes = append(context.SourceScopes, scope)
-	}
+	context.SourceScopes = authority.Scopes
 	return context
 }
 
@@ -1697,8 +1682,8 @@ func startEventStepInstanceActionInterceptTask(eventStepInstance databaseStructs
 	environment map[string]interface{}, authContext RabbitMQAuthContext) error {
 	// Authorization is checked before the action performs any side effects.
 	grants := authContext.ScopeSet()
-	if !grants[authorization.SCOPE_ALL] && !grants[authorization.SCOPE_EVENTING_WRITE] {
-		return fmt.Errorf("missing required scope: %s", authorization.SCOPE_EVENTING_WRITE)
+	if !grants[authorization.SCOPE_ALL] && !grants[authorization.SCOPE_TASK_WRITE] {
+		return fmt.Errorf("missing required scope: %s", authorization.SCOPE_TASK_WRITE)
 	}
 
 	containerName := ""
@@ -1733,8 +1718,8 @@ func startEventStepInstanceActionInterceptResponse(eventStepInstance databaseStr
 	environment map[string]interface{}, authContext RabbitMQAuthContext) error {
 	// Authorization is checked before the action performs any side effects.
 	grants := authContext.ScopeSet()
-	if !grants[authorization.SCOPE_ALL] && !grants[authorization.SCOPE_EVENTING_WRITE] {
-		return fmt.Errorf("missing required scope: %s", authorization.SCOPE_EVENTING_WRITE)
+	if !grants[authorization.SCOPE_ALL] && !grants[authorization.SCOPE_RESPONSE_WRITE] {
+		return fmt.Errorf("missing required scope: %s", authorization.SCOPE_RESPONSE_WRITE)
 	}
 
 	containerName := ""
@@ -1768,7 +1753,6 @@ func restartFailedJobs(eventgroupInstanceID int, operationID int) error {
 		eventing.EventGroupInstanceStatusError, eventing.EventGroupInstanceStatusCancelled,
 		operationID)
 	if err != nil {
-		logging.LogError(err, "Failed to update event steps")
 		return err
 	}
 	_, err = database.DB.Exec(`UPDATE eventgroupinstance SET status=$1, end_timestamp=$2, current_order_step=$3

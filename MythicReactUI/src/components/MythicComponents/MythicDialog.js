@@ -491,53 +491,6 @@ export function MythicViewJSONAsTableDialog(props) {
   );
 }
 
-export function MythicViewObjectPropertiesAsTableDialog(props) {
-  const [comment, setComment] = React.useState([]);
-    useEffect( () => {
-        const permissions = props.keys.reduce( (prev, key) => {
-          if(props.value[key] !== undefined && props.value[key] !== null && props.value[key] !== ""){
-            return [...prev, {"name": key, "value": props.value[key]}]
-          }
-          else{
-            return [...prev];
-          }
-        }, []);
-
-      setComment(permissions);
-    }, [props.value, props.keys]);
-  return (
-    <React.Fragment>
-        <DialogTitle id="form-dialog-title">{props.title}</DialogTitle>
-        <DialogContent dividers={true}>
-        <Paper elevation={5} style={{position: "relative"}} variant={"elevation"}>
-          <TableContainer component={Paper}>
-            <Table size="small" style={{"tableLayout": "fixed", "maxWidth": "calc(100vw)", "overflow": "scroll"}}>
-                  <TableHead>
-                      <TableRow>
-                          <TableCell>{props.leftColumn}</TableCell>
-                          <TableCell>{props.rightColumn}</TableCell>
-                      </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {comment.map( (element, index) => (
-                      <TableRow key={'row' + index}>
-                        <TableCell style={{wordBreak: "break-all"}}>{element.name}</TableCell>
-                        <TableCell style={{wordBreak: "break-all"}}>{convertValueToContextValue(element.name, element.value)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-              </Table>
-            </TableContainer>
-        </Paper>
-        </DialogContent>
-        <MythicDialogFooter>
-          <MythicDialogButton onClick={props.onClose}>
-            Close
-          </MythicDialogButton>
-        </MythicDialogFooter>
-    </React.Fragment>
-  );
-}
 const convertValueToContextValue = (key, value, me) => {
   const keyText = String(key || "").toLowerCase();
   if(value === undefined || value === null){

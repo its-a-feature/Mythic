@@ -7,6 +7,7 @@ import (
 
 	"github.com/its-a-feature/Mythic/authorization"
 	databaseStructs "github.com/its-a-feature/Mythic/database/structs"
+	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 )
 
@@ -20,11 +21,16 @@ type APITokenScopesOperationIDAndOperator struct {
 // GetAPITokenScopesWithOperationID is shared by background work and RPC boundaries, where
 // there is no bearer value to hash again. It never relies on selected operation.
 func GetAPITokenScopesWithOperationID(tokenID, operationID int) (APITokenScopesOperationIDAndOperator, error) {
-	var authority APITokenScopesOperationIDAndOperator
 	if DB == nil {
-		return authority, fmt.Errorf("database connection not initialized")
+		return APITokenScopesOperationIDAndOperator{}, fmt.Errorf("database connection not initialized")
 	}
-	err := DB.Get(&authority, `SELECT 
+	return LookupAPITokenAuthority(tokenID, operationID)
+}
+
+// LookupAPITokenAuthority also supports callers already in a database transaction.
+func LookupAPITokenAuthority(tokenID, operationID int) (APITokenScopesOperationIDAndOperator, error) {
+	var authority APITokenScopesOperationIDAndOperator
+	err := sqlx.Get(DB, &authority, `SELECT
     	t.operator_id,
     	t.scopes,
     	o.admin,

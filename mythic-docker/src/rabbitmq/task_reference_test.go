@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/its-a-feature/Mythic/authorization"
 	databaseStructs "github.com/its-a-feature/Mythic/database/structs"
 )
 
@@ -614,8 +615,8 @@ func TestTaskReferenceLinkStructuredSyntax(t *testing.T) {
 		{"@link:filename=agent.exe,host=TARGET", COMMAND_PARAMETER_TYPE_LINK_INFO, "", "LinkInfo"},
 		{"@link:callback=12,host=TARGET", COMMAND_PARAMETER_TYPE_LINK_INFO, "", "only callback and optional c2"},
 		{"@link:callback=0", COMMAND_PARAMETER_TYPE_CONNECTION_INFO, "", "positive integer"},
-		{"@link:payload=payload-uuid,host=TARGET,c2=mesh", COMMAND_PARAMETER_TYPE_CONNECTION_INFO, "", "update the old"},
-		{"@link:edge=55", COMMAND_PARAMETER_TYPE_LINK_INFO, "", "update the old"},
+		{"@link:payload=payload-uuid,host=TARGET,c2=mesh", COMMAND_PARAMETER_TYPE_CONNECTION_INFO, "", "unexpected argument"},
+		{"@link:edge=55", COMMAND_PARAMETER_TYPE_LINK_INFO, "", "unexpected argument"},
 	} {
 		t.Run(tc.raw+" "+tc.parameterType, func(t *testing.T) {
 			reference, err := parseStructuredTaskReference(tc.raw, taskReferenceStructuredParameterProvider{
@@ -634,22 +635,36 @@ func TestTaskReferenceLinkStructuredSyntax(t *testing.T) {
 	}
 }
 
-func TestTaskReferenceLinkShorthandRequiresAnOperatorSession(t *testing.T) {
-	for _, input := range []struct{ raw, parameterType string }{
-		{"@link:filename=agent.exe,host=TARGET,c2=mesh", COMMAND_PARAMETER_TYPE_CONNECTION_INFO},
-		{"@link:callback=12", COMMAND_PARAMETER_TYPE_CONNECTION_INFO},
-		{"@link:callback=12,c2=mesh", COMMAND_PARAMETER_TYPE_LINK_INFO},
+func TestTaskReferenceLinkChecksAutomationAuthorization(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw, parameterType, wantError string
+		authOperationID                     int
+		scope                               string
+	}{
+		{"filename requires payload write", "@link:filename=agent.exe,host=TARGET,c2=mesh", COMMAND_PARAMETER_TYPE_CONNECTION_INFO, "missing required scope: payload.write", 1, authorization.SCOPE_PAYLOAD_READ},
+		{"callback requires callback read", "@link:callback=12", COMMAND_PARAMETER_TYPE_CONNECTION_INFO, "missing required scope: callback.read", 1, authorization.SCOPE_TASK_WRITE},
+		{"link info requires callback read", "@link:callback=12,c2=mesh", COMMAND_PARAMETER_TYPE_LINK_INFO, "missing required scope: callback.read", 1, authorization.SCOPE_PAYLOAD_WRITE},
+		{"missing authorized operation", "@link:callback=12", COMMAND_PARAMETER_TYPE_LINK_INFO, "require authorization for the task operation", 0, authorization.SCOPE_CALLBACK_READ},
+		{"grant for another operation", "@link:callback=12", COMMAND_PARAMETER_TYPE_LINK_INFO, "require authorization for the task operation", 2, authorization.SCOPE_ALL},
 	} {
-		t.Run(input.raw, func(t *testing.T) {
-			ref, err := parseStructuredTaskReference(input.raw, taskReferenceStructuredParameterProvider{
-				Keyword: taskReferenceLinkKeyword, ParameterType: input.parameterType,
+		t.Run(tc.name, func(t *testing.T) {
+			ref, err := parseStructuredTaskReference(tc.raw, taskReferenceStructuredParameterProvider{
+				Keyword: taskReferenceLinkKeyword, ParameterType: tc.parameterType,
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = resolveTaskReferenceBatch(taskReferenceResolveContext{OperationID: 1}, []taskReference{ref})
-			if err == nil || !strings.Contains(err.Error(), "signed-in operator") {
-				t.Fatalf("expected operator session error, got %v", err)
+			context := taskReferenceResolveContext{
+				OperationID: 1,
+				AuthContext: RabbitMQAuthContext{
+					OperationID:         tc.authOperationID,
+					EventStepInstanceID: 1,
+					SourceScopes:        []string{tc.scope},
+				},
+			}
+			_, err = resolveTaskReferenceBatch(context, []taskReference{ref})
+			if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("expected %q error, got %v", tc.wantError, err)
 			}
 		})
 	}

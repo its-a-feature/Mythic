@@ -2,6 +2,7 @@ package authorization
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 )
 
@@ -33,8 +34,10 @@ const (
 	SCOPE_BROWSER_READ  = "browser.read"
 	SCOPE_BROWSER_WRITE = "browser.write"
 
-	SCOPE_EVENTING_READ  = "eventing.read"
-	SCOPE_EVENTING_WRITE = "eventing.write"
+	SCOPE_EVENTING_READ     = "eventing.read"
+	SCOPE_EVENTING_WRITE    = "eventing.write"
+	SCOPE_EVENTING_EXECUTE  = "eventing.execute"
+	SCOPE_EVENTING_INTERACT = "eventing.interact"
 
 	SCOPE_FILE_READ  = "file.read"
 	SCOPE_FILE_WRITE = "file.write"
@@ -105,7 +108,9 @@ var scopeDefinitions = []ScopeDefinition{
 	{Name: SCOPE_EVENTLOG_READ, DisplayName: "Read event logs", Description: "View operation event logs for accessible operations.", Resource: "eventlog", Access: "read"},
 	{Name: SCOPE_EVENTLOG_WRITE, DisplayName: "Write event logs", Description: "Create or update operation event log records. Includes read access.", Resource: "eventlog", Access: "write", Includes: []string{SCOPE_EVENTLOG_READ}},
 	{Name: SCOPE_EVENTING_READ, DisplayName: "Read eventing", Description: "View eventing workflows and run state.", Resource: "eventing", Access: "read"},
-	{Name: SCOPE_EVENTING_WRITE, DisplayName: "Write eventing", Description: "Create, update, trigger, or cancel eventing workflows. Includes read access.", Resource: "eventing", Access: "write", Includes: []string{SCOPE_EVENTING_READ}},
+	{Name: SCOPE_EVENTING_WRITE, DisplayName: "Write eventing", Description: "Create and update eventing workflows. Includes read access.", Resource: "eventing", Access: "write", Includes: []string{SCOPE_EVENTING_READ}},
+	{Name: SCOPE_EVENTING_EXECUTE, DisplayName: "Execute eventing", Description: "Trigger or cancel eventing workflows.", Resource: "eventing", Access: "execute", Includes: []string{}},
+	{Name: SCOPE_EVENTING_INTERACT, DisplayName: "Answer Interact Prompts", Description: "Answer interact prompts from eventing workflows.", Resource: "eventing", Access: "interact", Includes: []string{}},
 	{Name: SCOPE_FILE_READ, DisplayName: "Read files", Description: "View file metadata and download files for accessible operations.", Resource: "file", Access: "read"},
 	{Name: SCOPE_FILE_WRITE, DisplayName: "Write files", Description: "Upload, update, or soft-delete file records. Includes read access.", Resource: "file", Access: "write", Includes: []string{SCOPE_FILE_READ}},
 	{Name: SCOPE_MYTHIC_READ, DisplayName: "Read Mythic Settings", Description: "View Mythic global setting information.", Resource: "mythic", Access: "read"},
@@ -208,13 +213,10 @@ func AllowsScope(granted []string, required string) bool {
 // contain their concrete, frozen grants and must not be re-expanded here.
 func EffectiveScopes(granted []string) []string {
 	result := append([]string{}, granted...)
-	for _, scope := range granted {
-		if scope == SCOPE_ALL {
-			result = []string{SCOPE_ALL}
-			for _, definition := range scopeDefinitions {
-				result = append(result, definition.Name)
-			}
-			break
+	if slices.Contains(granted, SCOPE_ALL) {
+		result = []string{SCOPE_ALL}
+		for _, definition := range scopeDefinitions {
+			result = append(result, definition.Name)
 		}
 	}
 	sort.Strings(result)

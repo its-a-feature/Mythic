@@ -108,7 +108,6 @@ export function Settings({me}) {
 
     return (
         <MythicPageBody>
-            <MythicPageHeader title="Settings" />
             <MythicPageTabs value={selected} onChange={changeSection} aria-label="Settings sections">
                 {visibleSections.map(({id, label}) => (
                     <Tab key={id} value={id} label={label} {...a11yProps(id)} />

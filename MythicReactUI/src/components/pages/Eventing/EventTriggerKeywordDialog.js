@@ -12,12 +12,12 @@ import TableContainer from '@mui/material/TableContainer';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import MenuItem from '@mui/material/MenuItem';
-import Select from '@mui/material/Select';
 import MythicStyledTableCell from "../../MythicComponents/MythicTableCell";
 import DeleteIcon from '@mui/icons-material/Delete';
 import {TextField} from '@mui/material';
 import {snackActions} from "../../utilities/Snackbar";
 import AddCircleIcon from '@mui/icons-material/AddCircle';
+import {MythicToolbarSelect} from "../../MythicComponents/MythicTableToolbar";
 
 const triggerKeywordMutation = gql(`
 mutation triggerKeywordMutation($keyword: String!, $keywordEnvData: jsonb!){
@@ -110,7 +110,7 @@ export function EventTriggerKeywordDialog({onClose, selectedEventGroup}) {
                 <DialogContentText>
                     Send a dictionary of data when triggering this workflow by a specific keyword.
                 </DialogContentText>
-                <Select
+                <MythicToolbarSelect
                     style={{marginBottom: "10px", width: "100%"}}
                     value={selectedKeyword}
                     onChange={handleKeywordChange}
@@ -120,7 +120,7 @@ export function EventTriggerKeywordDialog({onClose, selectedEventGroup}) {
                             <MenuItem key={"keyword" + opt} value={opt}>{opt}</MenuItem>
                         ))
                     }
-                </Select>
+                </MythicToolbarSelect>
                 <TableContainer>
                 <Table>
                     <TableHead>
@@ -132,12 +132,14 @@ export function EventTriggerKeywordDialog({onClose, selectedEventGroup}) {
                     <TableBody>
                         {dictionaryData.map( (e, index) => (
                             <TableRow key={"dictionarydata" + index}>
-                                <MythicStyledTableCell style={{display: "flex"}} >
-                                    <MythicActionButton iconOnly appearance="raised" colorMode="hover" tone="error" size="small" onClick={() => removeRow(index)} >
+                                <MythicStyledTableCell className={"flex items-center gap-3"} >
+                                    <MythicActionButton
+                                        iconOnly
+                                        appearance="raised" colorMode="hover" tone="error" size="small" onClick={() => removeRow(index)} >
                                         <DeleteIcon fontSize="small" />
                                     </MythicActionButton>
-                                    <Select
-                                        style={{}}
+                                    <MythicToolbarSelect
+                                        size={"full"}
                                         value={e.type}
                                         onChange={(evt) => changeRowType(evt, index)}
                                     >
@@ -146,7 +148,7 @@ export function EventTriggerKeywordDialog({onClose, selectedEventGroup}) {
                                                 <MenuItem key={"type" + opt} value={opt}>{opt}</MenuItem>
                                             ))
                                         }
-                                    </Select>
+                                    </MythicToolbarSelect>
                                     <TextField value={e.key}
                                                style={{width: "100%"}}
                                                onChange={(evt) => onChangeRowKey(evt.target.value, index)} />

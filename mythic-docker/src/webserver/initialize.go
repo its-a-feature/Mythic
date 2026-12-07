@@ -667,12 +667,12 @@ func setRoutes(r *gin.Engine) {
 					webcontroller.EventingImportWebhook)
 				noSpectators.POST("eventing_trigger_manual_webhook",
 					authentication.TokenScopeMiddleware([]string{
-						authorization.SCOPE_EVENTING_WRITE,
+						authorization.SCOPE_EVENTING_EXECUTE,
 					}),
 					webcontroller.EventingTriggerManualWebhook)
 				noSpectators.POST("eventing_trigger_keyword_webhook",
 					authentication.TokenScopeMiddleware([]string{
-						authorization.SCOPE_EVENTING_WRITE,
+						authorization.SCOPE_EVENTING_EXECUTE,
 					}),
 					webcontroller.EventingTriggerKeywordWebhook)
 				noSpectators.POST("eventing_update_eventgroupapproval_webhook",
@@ -682,7 +682,7 @@ func setRoutes(r *gin.Engine) {
 					webcontroller.UpdateEventGroupApprovalWebhook)
 				noSpectators.POST("eventing_trigger_cancel_webhook",
 					authentication.TokenScopeMiddleware([]string{
-						authorization.SCOPE_EVENTING_WRITE,
+						authorization.SCOPE_EVENTING_EXECUTE,
 					}),
 					webcontroller.EventingTriggerCancelWebhook)
 				noSpectators.POST("eventing_register_file_webhook",
@@ -693,22 +693,22 @@ func setRoutes(r *gin.Engine) {
 					webcontroller.EventGroupRegisterFileWebhook)
 				noSpectators.POST("eventing_trigger_retry_webhook",
 					authentication.TokenScopeMiddleware([]string{
-						authorization.SCOPE_EVENTING_WRITE,
+						authorization.SCOPE_EVENTING_EXECUTE,
 					}),
 					webcontroller.EventingTriggerRetryWebhook)
 				noSpectators.POST("eventing_trigger_retry_from_step_webhook",
 					authentication.TokenScopeMiddleware([]string{
-						authorization.SCOPE_EVENTING_WRITE,
+						authorization.SCOPE_EVENTING_EXECUTE,
 					}),
 					webcontroller.EventingTriggerRetryFromStepWebhook)
 				noSpectators.POST("eventing_step_user_interaction_submit_webhook",
 					authentication.TokenScopeMiddleware([]string{
-						authorization.SCOPE_EVENTING_WRITE,
+						authorization.SCOPE_EVENTING_INTERACT,
 					}),
 					webcontroller.EventingStepUserInteractionSubmitWebhook)
 				noSpectators.POST("eventing_trigger_runagain_webhook",
 					authentication.TokenScopeMiddleware([]string{
-						authorization.SCOPE_EVENTING_WRITE,
+						authorization.SCOPE_EVENTING_EXECUTE,
 					}),
 					webcontroller.EventingTriggerRunAgainWebhook)
 				noSpectators.POST("eventing_trigger_update_webhook",
@@ -718,7 +718,7 @@ func setRoutes(r *gin.Engine) {
 					webcontroller.EventingTriggerUpdateWebhook)
 				noSpectators.POST("eventing_test_file_webhook",
 					authentication.TokenScopeMiddleware([]string{
-						authorization.SCOPE_EVENTING_READ,
+						authorization.SCOPE_EVENTING_WRITE,
 					}),
 					webcontroller.EventingTestFileWebhook)
 				noSpectators.POST("eventing_export_webhook",
@@ -728,7 +728,7 @@ func setRoutes(r *gin.Engine) {
 					webcontroller.EventingExportWebhook)
 				noSpectators.POST("eventing_trigger_manual_bulk_webhook",
 					authentication.TokenScopeMiddleware([]string{
-						authorization.SCOPE_EVENTING_WRITE,
+						authorization.SCOPE_EVENTING_EXECUTE,
 					}),
 					webcontroller.EventingTriggerManualBulkWebhook)
 				// keylogs

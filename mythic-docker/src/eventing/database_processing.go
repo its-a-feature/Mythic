@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -388,9 +389,7 @@ func CreateEventGroupInstance(eventGroupId int, trigger string, triggeringOperat
 	}
 	eventGroupEnvironment := eventGroup.Environment.StructValue()
 	triggeringData := getTriggerData(triggerMetadata, eventGroup.OperationID)
-	for key, value := range triggeringData {
-		eventGroupEnvironment[key] = value
-	}
+	maps.Copy(eventGroupEnvironment, triggeringData)
 	eventGroupInstance.Environment = GetMythicJSONTextFromStruct(eventGroupEnvironment)
 	approvals := []databaseStructs.EventGroupApproval{}
 	err = database.DB.Select(&approvals, `SELECT * FROM eventgroupapproval WHERE eventgroup_id=$1`, eventGroup.ID)
