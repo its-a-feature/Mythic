@@ -8,7 +8,7 @@ import { BrowserScriptsTableRow } from './BrowserScriptsTableRow';
 import AddCircleIcon from '@mui/icons-material/AddCircle';
 import { MythicDialog } from '../../MythicComponents/MythicDialog';
 import {EditScriptDialog} from './EditScriptDialog';
-import {MythicPageHeader, MythicPageHeaderChip} from "../../MythicComponents/MythicPageHeader";
+import {MythicPageHeader} from "../../MythicComponents/MythicPageHeader";
 import {
     MythicSearchField,
     MythicTableToolbar,
@@ -19,6 +19,7 @@ import {
 } from "../../MythicComponents/MythicTableToolbar";
 import {MythicTableEmptyState} from "../../MythicComponents/MythicStateDisplay";
 import MythicStyledTableCell from "../../MythicComponents/MythicTableCell";
+import {MythicStatusChip} from "../../MythicComponents/MythicStatusChip";
 
 
 export function BrowserScriptsTable(props){
@@ -62,10 +63,10 @@ export function BrowserScriptsTable(props){
                 subtitle={"Manage custom browser script renderers for task output in the current UI."}
                 meta={
                     <>
-                        <MythicPageHeaderChip label={scriptCountLabel} />
-                        {hasFilter && <MythicPageHeaderChip label={visibleCountLabel} />}
-                        <MythicPageHeaderChip label={activeCountLabel} />
-                        {modifiedCount > 0 && <MythicPageHeaderChip label={`${modifiedCount} modified`} />}
+                        <MythicStatusChip label={scriptCountLabel} />
+                        {hasFilter && <MythicStatusChip label={visibleCountLabel} />}
+                        <MythicStatusChip label={activeCountLabel} />
+                        {modifiedCount > 0 && <MythicStatusChip label={`${modifiedCount} modified`} />}
                     </>
                 }
                 actions={

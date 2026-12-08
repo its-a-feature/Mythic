@@ -16,7 +16,7 @@ import Split from 'react-split';
 import {CreateEventingStepper} from "./CreateEventingStepper";
 import CategoryIcon from '@mui/icons-material/Category';
 import {MythicPageBody} from "../../MythicComponents/MythicPageBody";
-import {MythicPageHeader, MythicPageHeaderChip} from "../../MythicComponents/MythicPageHeader";
+import {MythicPageHeader} from "../../MythicComponents/MythicPageHeader";
 import {MythicChip, SquareChip} from "../../MythicComponents/MythicChip";
 import {MythicStatusChip} from "../../MythicComponents/MythicStatusChip";
 import {MythicActionButton} from "../../MythicComponents/MythicActionButton";
@@ -321,9 +321,9 @@ export function Eventing({me}){
                 subtitle="Create, review, and manually trigger operation workflows."
                 meta={
                     <>
-                        <MythicPageHeaderChip label={`${visibleEventGroups.length} shown`} />
-                        <MythicPageHeaderChip label={`${activeEventGroups.length} active`} />
-                        {showDeleted && <MythicPageHeaderChip label="Deleted visible" />}
+                        <MythicStatusChip label={`${visibleEventGroups.length} shown`} />
+                        <MythicStatusChip label={`${activeEventGroups.length} active`} />
+                        {showDeleted && <MythicStatusChip label="Deleted visible" />}
                     </>
                 }
                 actions={
@@ -364,7 +364,7 @@ export function Eventing({me}){
                 }
             />
             <div className="mythic-eventing-workspace flex flex-fill gap-4 min-h-0 min-w-0 overflow-hidden">
-                <Split direction="horizontal" className="mythic-eventing-split flex h-full min-h-0 min-w-0 overflow-hidden w-full" sizes={[30, 70]} minSize={[0,0]} >
+                <Split direction="horizontal" className="flex h-full min-h-0 min-w-0 overflow-hidden w-full" sizes={[30, 70]} minSize={[0,0]} >
                     <div className="mythic-eventing-sidebar flex flex-column min-h-0 min-w-0 overflow-hidden rounded bg-surface-raised border-subtle">
                         <div style={{width: "100%", height: '100%', display: "flex", flexDirection: "column"}}>
                             {openTestModal &&
@@ -430,7 +430,7 @@ export function Eventing({me}){
                                 <div className="mythic-eventing-list-item-content flex-fill min-w-0">
                                     <div className="mythic-eventing-list-item-main items-center flex gap-4 justify-between min-w-0">
                                         <span className="mythic-eventing-list-item-name text-sm font-800 leading-125 flex-fill min-w-0 truncate text-primary whitespace-nowrap">All workflow runs</span>
-                                        <MythicChip compact label={visibleEventGroups.length} tone="primary" />
+                                        <MythicChip compact label={visibleEventGroups.length} tone="secondary" />
                                     </div>
                                     <div className="mythic-eventing-list-item-meta text-xs font-650 leading-120 flex flex-wrap min-w-0 text-muted">Review instances across all event groups</div>
                                 </div>

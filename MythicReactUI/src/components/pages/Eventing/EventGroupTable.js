@@ -32,9 +32,10 @@ import LayersTwoToneIcon from '@mui/icons-material/LayersTwoTone';
 import {EventGroupConsumingContainersDialog} from "./EventGroupConsumingContainersDialog";
 import CalendarMonthTwoToneIcon from '@mui/icons-material/CalendarMonthTwoTone';
 import EditNoteTwoToneIcon from '@mui/icons-material/EditNoteTwoTone';
-import {MythicPageHeader, MythicPageHeaderChip} from "../../MythicComponents/MythicPageHeader";
+import {MythicPageHeader} from "../../MythicComponents/MythicPageHeader";
 import {MythicChip, SquareChip} from "../../MythicComponents/MythicChip";
 import {CreateEventingStepper, getWizardPayloadFromWorkflow} from "./CreateEventingStepper";
+import {MythicStatusChip} from "../../MythicComponents/MythicStatusChip";
 
 const updateDeleteStatusMutation = gql(`
 mutation updateDeleteStatusMutation($eventgroup_id: Int!, $deleted: Boolean!) {
@@ -353,12 +354,12 @@ function EventGroupWorkflowOverview({
                 <div className="mythic-eventing-workflow-overview-title-block flex flex-fill flex-column gap-2 min-w-0">
                     <div className="mythic-eventing-workflow-overview-title-row items-center flex flex-wrap gap-4 min-w-0">
                         <span className="mythic-eventing-workflow-overview-title text-base font-800 min-w-0 wrap-anywhere text-primary">{selectedEventGroup?.name}</span>
-                        <MythicPageHeaderChip
+                        <MythicStatusChip
                             icon={selectedEventGroup?.active ? <NotificationsActiveTwoToneIcon /> : <NotificationsOffTwoToneIcon />}
                             label={selectedEventGroup?.active ? "Enabled" : "Disabled"}
                             status={selectedEventGroup?.active ? "enabled" : "disabled"}
                         />
-                        {selectedEventGroup?.deleted && <MythicPageHeaderChip label="Deleted" status="error" />}
+                        {selectedEventGroup?.deleted && <MythicStatusChip label="Deleted" status="error" />}
                     </div>
                     {selectedEventGroup?.description &&
                         <div className="mythic-eventing-workflow-overview-description text-xs font-650 leading-135 min-w-0 wrap-anywhere text-muted">{selectedEventGroup.description}</div>

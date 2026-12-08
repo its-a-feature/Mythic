@@ -1088,7 +1088,7 @@ const CreateEventingStep1 = ({finished, back, first, last, cancel, prevData}) =>
                                 <TextField
                                     label={"When should this workflow start"}
                                     select
-                                    size={"small"}
+                                    size={"full"}
                                     style={{ width: "100%"}}
                                     value={trigger}
                                     onChange={onChangeTrigger}
@@ -1336,7 +1336,7 @@ const EventingStepInputs = ({updateStep, index, localInputOptions, step1Data, pr
                                 <TextField
                                     label={"Input source"}
                                     select
-                                    size={"small"}
+                                    size={"full"}
                                     style={{width: "100%"}}
                                     value={localInputs[i].type}
                                     onChange={(e) => {
@@ -1357,7 +1357,7 @@ const EventingStepInputs = ({updateStep, index, localInputOptions, step1Data, pr
                                             <TextField
                                                 label={"Environment option"}
                                                 select
-                                                size={"small"}
+                                                size={"full"}
                                                 style={{width: "100%"}}
                                                 disabled={localInputs[i].value.length > 0}
                                                 value={localInputs[i].value_type}
@@ -1472,7 +1472,7 @@ const EventingStepOutputs = ({updateStep, index, selectedAction, prevData}) => {
                                         <TextField
                                             label={"Output option"}
                                             select
-                                            size={"small"}
+                                            size={"full"}
                                             style={{width: "100%"}}
                                             disabled={localOutputs[i].value.length > 0}
                                             value={localOutputs[i].type}
@@ -2276,7 +2276,7 @@ const EventingStepActionDataConditionalCheck = ({allSteps, updateStep, index, pr
                                 <TextField
                                     label={"Step to potentially skip"}
                                     select
-                                    size={"small"}
+                                    size={"full"}
                                     style={{width: "100%"}}
                                     value={s}
                                     onChange={(e) => changeStep(e, i)}
@@ -2569,7 +2569,7 @@ const EventingStepActionDataCreateAlert = ({allSteps, updateStep, index, prevDat
                     <TextField
                         label={"What's the alert level of the message"}
                         select
-                        size={"small"}
+                        size={"full"}
                         style={{ width: "100%"}}
                         value={actionData.level}
                         onChange={(e) => setActionData({...actionData, level: e.target.value})}
@@ -3141,7 +3141,7 @@ const EventingStep = ({step, allSteps, updateStep, index, step1Data, updateStep1
                             <TextField
                                 label={"What action should this step take"}
                                 select
-                                size={"small"}
+                                size={"full"}
                                 style={{ width: "100%"}}
                                 value={selectedAction}
                                 onChange={onChangeAction}
@@ -3216,7 +3216,7 @@ const EventingStep = ({step, allSteps, updateStep, index, step1Data, updateStep1
                                             <TextField
                                                 label={"Which step must complete before this step executes"}
                                                 select
-                                                size={"small"}
+                                                size={"full"}
                                                 style={{width: "100%"}}
                                                 value={dependsOn[i]}
                                                 onChange={(e) => {
@@ -3617,7 +3617,7 @@ const CreateEventingStep3 = ({finished, back, first, last, cancel, prevData, ste
                         <TextField
                             label={"Reformat output"}
                             select
-                            size={"small"}
+                            size={"full"}
                             style={{width: "100%",}}
                             value={outputFormat}
                             onChange={onChangeFileFormat}

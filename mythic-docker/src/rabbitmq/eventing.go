@@ -1598,6 +1598,7 @@ func rabbitMQAuthContextForEventStepInstance(step databaseStructs.EventStepInsta
 	}
 	authority := database.APITokenScopesOperationIDAndOperator{Scopes: []string{authorization.SCOPE_ALL}}
 	if context.APITokensID != 0 {
+		logging.LogInfo("looking up apitoken id for event step instance", "apitoken id", context.APITokensID)
 		authority, err = database.LookupAPITokenAuthority(context.APITokensID, context.OperationID)
 	} else {
 		err = sqlx.Get(database.DB, &authority, `SELECT 

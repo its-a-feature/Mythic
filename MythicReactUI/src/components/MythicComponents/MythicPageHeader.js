@@ -3,7 +3,6 @@ import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import {alpha, useTheme} from '@mui/material/styles';
-import {MythicChip} from './MythicChip';
 
 export const MythicPageHeader = ({
     actions,
@@ -195,37 +194,6 @@ export const MythicPageHeader = ({
         </Paper>
     );
 }
-
-export const MythicPageHeaderChip = ({status, sx = {}, ...props}) => {
-    const theme = useTheme();
-    const headerTextColor = theme.pageHeaderText?.main || theme.palette.text.primary;
-    const normalizedStatus = status === "active" || status === "enabled" ? "success" :
-        status === "inactive" || status === "disabled" ? "warning" :
-        status === "neutral" ? "secondary" : status;
-    const statusColor = normalizedStatus ? theme.palette[normalizedStatus]?.main : null;
-    const chipColor = statusColor || alpha(headerTextColor, 0.88);
-    return (
-        <MythicChip
-            size="small"
-            tone={normalizedStatus || "secondary"}
-            variant="outlined"
-            {...props}
-            sx={{
-                backgroundColor: statusColor ? alpha(statusColor, theme.palette.mode === "dark" ? 0.22 : 0.13) : alpha(headerTextColor, 0.08),
-                borderColor: statusColor ? alpha(statusColor, theme.palette.mode === "dark" ? 0.55 : 0.38) : alpha(headerTextColor, 0.2),
-                color: chipColor,
-                fontSize: "0.72rem",
-                fontWeight: 750,
-                height: 22,
-                letterSpacing: 0,
-                "& .MuiChip-icon": {
-                    color: statusColor ? chipColor : alpha(headerTextColor, 0.82),
-                },
-                ...sx,
-            }}
-        />
-    );
-};
 
 export const MythicSectionHeader = ({
     actions,

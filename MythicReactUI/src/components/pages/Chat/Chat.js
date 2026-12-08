@@ -50,7 +50,7 @@ import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import {MythicDialog} from "../../MythicComponents/MythicDialog";
 import {MythicPageBody} from "../../MythicComponents/MythicPageBody";
-import {MythicPageHeader, MythicPageHeaderChip} from "../../MythicComponents/MythicPageHeader";
+import {MythicPageHeader} from "../../MythicComponents/MythicPageHeader";
 import {MythicChip} from "../../MythicComponents/MythicChip";
 import {MythicStyledTooltip} from "../../MythicComponents/MythicStyledTooltip";
 import {MythicConfirmDialog} from "../../MythicComponents/MythicConfirmDialog";
@@ -4282,7 +4282,7 @@ export function Chat({me}) {
                 }
             />
             <Split
-                className={`mythic-chat-layout flex flex-fill min-h-0 w-full`}
+                className={` flex flex-fill min-h-0 w-full`}
                 direction="horizontal"
                 sizes={chatSplitSizes}
                 minSize={[0, 0]}
@@ -4300,7 +4300,7 @@ export function Chat({me}) {
                         />
                     </Box>
                     <Split
-                        className="mythic-chat-channel-split flex flex-fill flex-column min-h-0 overflow-hidden"
+                        className=" flex flex-fill flex-column min-h-0 overflow-hidden"
                         direction="vertical"
                         sizes={channelSplitSizes}
                         minSize={[0, 0]}
@@ -5674,7 +5674,7 @@ const MessageBubbleComponent = ({message, request, me, onEdit, onDelete, onRetry
                     boxShadow: theme.palette.mode === "dark" ? `inset 0 1px 0 ${alpha(theme.palette.common.white, 0.05)}` : `0 1px 2px ${alpha(theme.palette.common.black, 0.06)}`,
                 }}
             >
-                <Box className="mythic-chat-message-header items-center flex gap-4 justify-between">
+                <Box className="mythic-chat-message-header flex-row items-center flex gap-4 justify-between">
                     <Box className="mythic-chat-author font-750 items-center inline-flex gap-3 min-w-0">
                         {isAI && <SmartToyTwoToneIcon fontSize="small" color="info" />}
                         <span>{message.sender_display_name || message.operator?.username || "unknown"}</span>

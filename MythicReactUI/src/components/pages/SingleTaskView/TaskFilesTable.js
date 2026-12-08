@@ -6,7 +6,7 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import {b64DecodeUnicode} from '../Callbacks/ResponseDisplay';
 import MythicStyledTableCell from '../../MythicComponents/MythicTableCell';
-import {MythicPageHeaderChip, MythicSectionHeader} from "../../MythicComponents/MythicPageHeader";
+import {MythicSectionHeader} from "../../MythicComponents/MythicPageHeader";
 import {MythicStatusChip} from "../../MythicComponents/MythicStatusChip";
 import {FileDownloadLinkWithAuth} from "../../utilities/FileDownloadWithAuth";
 
@@ -32,7 +32,7 @@ export function TaskFilesTable(props){
             dense
             title="Files / Screenshots"
             subtitle="Files, payloads, downloads, uploads, and screenshots associated with these tasks."
-            actions={<MythicPageHeaderChip label={fileCountLabel} />}
+            actions={<MythicStatusChip label={fileCountLabel} />}
         />
         <TableContainer className="mythic-single-task-table-wrap overflow-auto bg-surface-raised">
           <Table className="mythic-single-task-table table-fixed mythic-single-task-files-table" size="small">

@@ -14,7 +14,6 @@ import {SearchTabTagsLabel, SearchTabTagsPanel} from "./SearchTabTags";
 import {SearchTabPayloadsLabel, SearchTabPayloadsPanel} from "./SearchTabPayloads";
 import {SearchTabCustomBrowserLabel, SearchTabCustomBrowserPanel} from "./SearchTabCustomBrowsers";
 import {MythicPageBody} from "../../MythicComponents/MythicPageBody";
-import {MythicPageHeader, MythicPageHeaderChip} from "../../MythicComponents/MythicPageHeader";
 
 export function Search(props){
 

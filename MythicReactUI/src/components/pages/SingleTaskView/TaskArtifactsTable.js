@@ -5,7 +5,8 @@ import TableContainer from '@mui/material/TableContainer';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import MythicStyledTableCell from '../../MythicComponents/MythicTableCell';
-import {MythicPageHeaderChip, MythicSectionHeader} from "../../MythicComponents/MythicPageHeader";
+import {MythicSectionHeader} from "../../MythicComponents/MythicPageHeader";
+import {MythicStatusChip} from "../../MythicComponents/MythicStatusChip";
 
 export function TaskArtifactsTable(props){
    const [artifacts, setArtifacts] = React.useState([]);
@@ -28,7 +29,7 @@ export function TaskArtifactsTable(props){
             dense
             title="Artifact Tasks"
             subtitle="Artifacts created while these tasks executed."
-            actions={<MythicPageHeaderChip label={artifactCountLabel} />}
+            actions={<MythicStatusChip label={artifactCountLabel} />}
         />
         <TableContainer className="mythic-single-task-table-wrap overflow-auto bg-surface-raised">
           <Table className="mythic-single-task-table table-fixed" size="small">

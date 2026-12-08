@@ -228,7 +228,7 @@ export function OperationsDirectoryTab({me}) {
             </MythicTableToolbar>
             {wide ? (
                 <Split direction="horizontal" sizes={sizes} minSize={minimumSplitWidths} gutterSize={8} snapOffset={0}
-                       onDragEnd={saveSizes} className="mythic-horizontal-split flex flex-fill min-h-0 min-w-0 overflow-hidden">
+                       onDragEnd={saveSizes} className="flex flex-fill min-h-0 min-w-0 overflow-hidden">
                     {list}
                     <div className="min-h-0 min-w-0 overflow-auto rounded bg-surface-muted border-subtle"
                          style={{minWidth: minimumSplitWidths[1]}} aria-label="Operation details">

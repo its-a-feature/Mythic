@@ -4,7 +4,6 @@ import Paper from '@mui/material/Paper';
 import Switch from '@mui/material/Switch';
 import Typography from '@mui/material/Typography';
 import {alpha, useTheme} from '@mui/material/styles';
-import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
 import CodeIcon from '@mui/icons-material/Code';
 import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
 import ManageSearchIcon from '@mui/icons-material/ManageSearch';
@@ -13,7 +12,6 @@ import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
 import TerminalIcon from '@mui/icons-material/Terminal';
 import MythicTextField from '../../MythicComponents/MythicTextField';
-import {MythicPageHeaderChip} from "../../MythicComponents/MythicPageHeader";
 import {
     MythicTableToolbar,
     MythicTableToolbarGroup,

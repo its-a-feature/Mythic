@@ -15,19 +15,21 @@ import PanoramaFishEyeIcon from '@mui/icons-material/PanoramaFishEye';
 import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined';
 import {MythicChip} from './MythicChip';
 import {MythicStyledTooltip} from './MythicStyledTooltip';
+import AlarmIcon from "@mui/icons-material/Alarm";
 
 const statusConfig = {
-    success: {tone: "success", icon: <CheckCircleOutlineIcon />, label: "Success", tooltip: "Completed successfully"},
+    success: {tone: "success", icon: <CheckCircleOutlineIcon />, label: "Success", tooltip: "Completed successfully", hover: true},
     error: {tone: "error", icon: <ErrorOutlineIcon />, label: "Error", tooltip: "Errored"},
     warning: {tone: "warning", icon: <WarningAmberIcon />, label: "Warning"},
     info: {tone: "info", icon: <InfoOutlinedIcon />, label: "Info"},
-    active: {tone: "success", icon: <RadioButtonCheckedIcon />, label: "Active"},
+    active: {tone: "success", icon: <RadioButtonCheckedIcon />, label: "Active", hover: true},
     inactive: {tone: "error", icon: <RadioButtonUncheckedIcon />, label: "Inactive"},
     disabled: {tone: "neutral", icon: <RadioButtonUncheckedIcon />, label: "Disabled"},
+    enabled: {tone: "success", icon: <AlarmIcon />, label: "Enabled", hover: true},
     deleted: {tone: "error", icon: <DeleteOutlineIcon />, label: "Deleted"},
     locked: {tone: "warning", icon: <LockOutlinedIcon />, label: "Locked"},
     building: {tone: "warning", icon: <TimelapseIcon />, label: "Building"},
-    completed: {tone: "success", icon: <DoneAllIcon />, label: "Completed"},
+    completed: {tone: "success", icon: <DoneAllIcon />, label: "Completed", hover: true},
     blocked: {tone: "error", icon: <BlockIcon />, label: "Blocked"},
     skipped: {tone: "secondary", icon: <HideSourceIcon />, label: "Skipped"},
     running: {tone: "info", icon: <TimelapseIcon />, label: "Running"},
@@ -37,10 +39,10 @@ const statusConfig = {
     input_needed: {tone: "warning", icon: <InfoOutlinedIcon />, label: "Input needed"},
     configured: {tone: "secondary", icon: <PanoramaFishEyeIcon />, label: "Configured"},
     waiting: {tone: "secondary", icon: <PanoramaFishEyeIcon />, label: "Waiting"},
-    runnable: {tone: "success", icon: <RadioButtonCheckedIcon />, label: "Runnable"},
+    runnable: {tone: "success", icon: <RadioButtonCheckedIcon />, label: "Runnable", hover: true},
     needs_approval: {tone: "warning", icon: <TimelapseIcon />, label: "Needs approval"},
     stopped: {tone: "warning", icon: <RadioButtonUncheckedIcon />, label: "Stopped"},
-    available: {tone: "success", icon: <RadioButtonCheckedIcon />, label: "Available"},
+    available: {tone: "success", icon: <RadioButtonCheckedIcon />, label: "Available", hover: true},
     hidden: {tone: "warning", icon: <HideSourceIcon />, label: "Hidden"},
     updating: {tone: "warning", icon: <TimelapseIcon />, label: "Updating"},
     alerting: {tone: "warning", icon: <NotificationsActiveOutlinedIcon />, label: "Alerting"},
@@ -81,7 +83,7 @@ export function MythicStatusIcon({
     const config = getMythicStatusConfig(status);
     const icon = React.cloneElement(config.icon, {
         ...props,
-        className: `mythic-icon-tone text-tone mythic-tone-${config.tone}${className ? ` ${className}` : ""}`,
+        className: `mythic-icon-tone text-tone mythic-tone-${config.tone} ${className ? ` ${className}` : ""}`,
     });
 
     return tooltip ? (
@@ -110,7 +112,7 @@ export function MythicStatusChip({
 
     return (
         <MythicChip
-            className={className}
+            className={`${className} ${config.hover ? "mythic-chip-hover-only" : ""}`}
             label={label || config.label}
             icon={chipIcon}
             size={size}

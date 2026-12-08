@@ -18,9 +18,10 @@ import PlaylistRemoveIcon from '@mui/icons-material/PlaylistRemove';
 import DeleteIcon from '@mui/icons-material/Delete';
 import CloseIcon from '@mui/icons-material/Close';
 import {MythicPageBody} from "../../MythicComponents/MythicPageBody";
-import {MythicPageHeader, MythicPageHeaderChip, MythicSectionHeader} from "../../MythicComponents/MythicPageHeader";
+import {MythicPageHeader, MythicSectionHeader} from "../../MythicComponents/MythicPageHeader";
 import {MythicToolbarButton} from "../../MythicComponents/MythicTableToolbar";
 import {TaskDisplayInteractiveSearch} from "../Search/SearchTabInteractiveTasks";
+import {MythicStatusChip} from "../../MythicComponents/MythicStatusChip";
 
 const tasksQuery = gql`
 ${taskingDataFragment}
@@ -282,9 +283,9 @@ export function SingleTaskView(props){
             subtitle="Review task output, pull nearby task context into view, and inspect metadata collected by those tasks."
             meta={
                 <>
-                    <MythicPageHeaderChip label={taskCountLabel} />
-                    <MythicPageHeaderChip label={callbackCountLabel} />
-                    {removing && <MythicPageHeaderChip label={`${selectedRemoveCount} selected`} status={selectedRemoveCount > 0 ? "warning" : undefined} />}
+                    <MythicStatusChip label={taskCountLabel} />
+                    <MythicStatusChip label={callbackCountLabel} />
+                    {removing && <MythicStatusChip label={`${selectedRemoveCount} selected`} status={selectedRemoveCount > 0 ? "warning" : undefined} />}
                 </>
             }
             actions={

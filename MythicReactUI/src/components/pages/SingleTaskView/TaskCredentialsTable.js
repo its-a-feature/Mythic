@@ -10,7 +10,7 @@ import { MythicStyledTooltip } from '../../MythicComponents/MythicStyledTooltip'
 import { copyStringToClipboard } from '../../utilities/Clipboard';
 import {snackActions} from '../../utilities/Snackbar';
 import MythicStyledTableCell from '../../MythicComponents/MythicTableCell';
-import {MythicPageHeaderChip, MythicSectionHeader} from "../../MythicComponents/MythicPageHeader";
+import {MythicSectionHeader} from "../../MythicComponents/MythicPageHeader";
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import {MythicStatusChip} from "../../MythicComponents/MythicStatusChip";
 
@@ -34,7 +34,7 @@ export function TaskCredentialsTable(props){
             dense
             title="Credentials"
             subtitle="Credentials captured by the selected task set."
-            actions={<MythicPageHeaderChip label={credentialCountLabel} />}
+            actions={<MythicStatusChip label={credentialCountLabel} />}
         />
         <TableContainer className="mythic-single-task-table-wrap overflow-auto bg-surface-raised">
           <Table className="mythic-single-task-table table-fixed" size="small">

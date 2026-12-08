@@ -5,7 +5,8 @@ import TableContainer from '@mui/material/TableContainer';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import MythicStyledTableCell from '../../MythicComponents/MythicTableCell';
-import {MythicPageHeaderChip, MythicSectionHeader} from "../../MythicComponents/MythicPageHeader";
+import {MythicSectionHeader} from "../../MythicComponents/MythicPageHeader";
+import {MythicStatusChip} from "../../MythicComponents/MythicStatusChip";
 
 export function TaskMITREATTACKTable(props){
    const [attacks, setAttacks] = React.useState([]);
@@ -36,7 +37,7 @@ export function TaskMITREATTACKTable(props){
             dense
             title="MITRE ATT&CK Mappings"
             subtitle="Unique techniques mapped from the selected tasks."
-            actions={<MythicPageHeaderChip label={attackCountLabel} />}
+            actions={<MythicStatusChip label={attackCountLabel} />}
         />
         <TableContainer className="mythic-single-task-table-wrap overflow-auto bg-surface-raised">
           <Table className="mythic-single-task-table table-fixed mythic-single-task-mitre-table" size="small">

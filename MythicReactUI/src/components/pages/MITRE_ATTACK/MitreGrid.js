@@ -13,9 +13,10 @@ import {CircularProgress} from '@mui/material';
 import { MythicDisplayTextDialog} from '../../MythicComponents/MythicDisplayTextDialog';
 import { MythicDialog } from '../../MythicComponents/MythicDialog';
 import { SelectPayloadTypeDialog } from './SelectPayloadTypeDialog';
-import {MythicPageHeader, MythicPageHeaderChip} from "../../MythicComponents/MythicPageHeader";
+import {MythicPageHeader} from "../../MythicComponents/MythicPageHeader";
 import {useTheme} from "@mui/material/styles";
 import {downloadFileFromMemory} from '../../utilities/Clipboard';
+import {MythicStatusChip} from "../../MythicComponents/MythicStatusChip";
 
 
 export function MitreGrid({entries, onGetCommands, onGetTasks, onGetCommandsFiltered, onGetTasksFiltered, onFilterByTags, showCountGrouping}){
@@ -29,8 +30,8 @@ export function MitreGrid({entries, onGetCommands, onGetTasks, onGetCommandsFilt
                 subtitle={"Review command and task coverage across enterprise ATT&CK tactics."}
                 meta={
                     <>
-                        <MythicPageHeaderChip label={`${techniqueCount} techniques`} />
-                        {showCountGrouping && <MythicPageHeaderChip label={`Grouped by ${showCountGrouping}`} />}
+                        <MythicStatusChip label={`${techniqueCount} techniques`} />
+                        {showCountGrouping && <MythicStatusChip label={`Grouped by ${showCountGrouping}`} />}
                     </>
                 }
                 actions={

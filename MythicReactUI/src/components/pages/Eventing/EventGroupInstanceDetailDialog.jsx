@@ -1,16 +1,17 @@
 import {useTheme} from "@mui/material/styles";
 import React from "react";
 import {gql, useMutation, useQuery} from "@apollo/client";
+import Split from "react-split";
 import {payloadsDelete} from "../Payloads/Payloads";
 import {snackActions} from "../../utilities/Snackbar";
 import DialogContent from "@mui/material/DialogContent";
-import Accordion from "@mui/material/Accordion";
-import AccordionSummary from "@mui/material/AccordionSummary";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import AccordionDetails from "@mui/material/AccordionDetails";
 import AceEditor from "react-ace";
 import DialogActions from "@mui/material/DialogActions";
 import {MythicActionButton} from "../../MythicComponents/MythicActionButton";
+import {MythicPageTabs} from "../../MythicComponents/MythicPageTabs";
+import {MythicSearchField} from "../../MythicComponents/MythicTableToolbar";
+import {getMythicStatusConfig, MythicStatusChip, MythicStatusIcon} from "../../MythicComponents/MythicStatusChip";
+import {MythicTimestamp} from "../../MythicComponents/MythicTimestamp";
 import {EventingDetailSquareChipWrapper, EventingDialogTitle, GetTimeDuration} from "./EventStepRender";
 import {MythicEmptyState, MythicErrorState, MythicLoadingState} from "../../MythicComponents/MythicStateDisplay";
 import {MythicClientSideTablePagination, useMythicClientPagination} from "../../MythicComponents/MythicTablePagination";
@@ -20,18 +21,20 @@ import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import MythicStyledTableCell from "../../MythicComponents/MythicTableCell";
 import TableBody from "@mui/material/TableBody";
-import {Link, Typography} from "@mui/material";
-import {APITokenRow} from "../Settings/SettingsOperatorAPITokenRow";
+import {Link, ListItemButton, Tab, Typography} from "@mui/material";
 import {MythicConfirmDialog} from "../../MythicComponents/MythicConfirmDialog";
 import {MythicDialog} from "../../MythicComponents/MythicDialog";
 import {DetailedPayloadTable} from "../Payloads/DetailedPayloadTable";
 import ArchiveIcon from "@mui/icons-material/Archive";
-import {MythicStyledTooltip} from "../../MythicComponents/MythicStyledTooltip";
-import {MythicAgentSVGIcon} from "../../MythicComponents/MythicAgentSVGIcon";
 import DeleteIcon from "@mui/icons-material/Delete";
+import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
+import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
+import BoltOutlinedIcon from "@mui/icons-material/BoltOutlined";
+import LinkIcon from "@mui/icons-material/Link";
+import TaskAltIcon from "@mui/icons-material/TaskAlt";
+import KeyOutlinedIcon from "@mui/icons-material/KeyOutlined";
 import {b64DecodeUnicode} from "../Callbacks/ResponseDisplay";
 import {PayloadsTableRowBuildStatus} from "../Payloads/PayloadsTableRowBuildStatus";
-import InfoIconOutline from "@mui/icons-material/InfoOutlined";
 import {FileDownloadLinkWithAuth} from "../../utilities/FileDownloadWithAuth";
 import {downloadBulkQuery, SnackMessage} from "../Search/FileMetaTable";
 import {getStringSize} from "../Callbacks/ResponseDisplayTable";
@@ -53,175 +56,119 @@ query getEventStepInformation($eventstep_id: Int!){
   }
 }
 `;
-const get_eventstepinstance = gql`
-query getEventStepInstanceDetails($eventstepinstance_id: Int!){
-    eventstepinstance_by_pk(id: $eventstepinstance_id){
-        environment
-        inputs
-        outputs
-        user_interaction
+
+const getEventGroupRun = gql`
+query GetEventGroupRunInspector($eventgroup_instance_id: Int!){
+    eventgroupinstance_by_pk(id: $eventgroup_instance_id) {
         id
         status
-        updated_at
         created_at
-        order
+        updated_at
         end_timestamp
-        action_data
-        user_interaction_response
-        user_interaction_resolved_by
-        user_interaction_resolved_at
-        stdout
-        stderr
-        eventstep {
-            action
-            action_data
-            description
-            name
-            inputs
-            outputs
-            user_interaction
-            environment
-            depends_on
-        }
-        apitokens {
-          name
-          id
-          deleted
-          active
-          scopes
-          token_type
-          operator {
-            username
-          }
-          created_by_operator {
-            username
-            id
-          }
-        }
-        callbacks {
-          display_id
-          id
-        }
-        filemeta {
-          agent_file_id
-          filename_text
-          id
-          deleted
-          full_remote_path_text
-          comment
-          size
-        }
-        payloads {
-          payloadtype {
-            name
-          }
-          id
-          build_phase
-          filemetum {
-            filename_text
-            agent_file_id
-            id
-          }
-        }
-        tasks (order_by: {id: asc}) {
-            id
-            command_name
-            display_id
-            display_params
-            operator {
-                username
-            }
-            callback {
-                display_id
-                payload {
-                    payloadtype {
-                        name
-                    }
-                }
-            }
-        }
-    }
-}
-`;
-const get_eventgroupinstance = gql`
-query getEventStepInstanceDetails($eventgroupinstance_id: Int!){
-    eventgroupinstance_by_pk(id: $eventgroupinstance_id){
-        environment
-        id
-        status
-        updated_at
-        created_at
         trigger
         trigger_metadata
+        environment
         eventgroup {
             name
             description
         }
-    }
-    apitokens(where: {eventstepinstance: {eventgroupinstance_id: {_eq: $eventgroupinstance_id}}}) {
-      name
-      id
-      deleted
-      active
-      scopes
-      token_type
-      operator {
-        username
-      }
-      created_by_operator {
-        username
-        id
-      }
-    }
-    callback(where: {eventstepinstance: {eventgroupinstance_id: {_eq: $eventgroupinstance_id}}}) {
-      display_id
-      user
-      host
-      pid
-      process_name
-      id
-    }
-    filemeta(where: {eventstepinstance: {eventgroupinstance_id: {_eq: $eventgroupinstance_id}}}) {
-      agent_file_id
-      filename_text
-      id
-      deleted
-      full_remote_path_text
-      comment
-      size
-    }
-    payload(where: {eventstepinstance: {eventgroupinstance_id: {_eq: $eventgroupinstance_id}}}) {
-      payloadtype {
-        name
-      }
-      id
-      build_phase
-      deleted
-      filemetum {
-        id
-        filename_text
-        agent_file_id
-      }
-    }
-    task(where: {eventstepinstance: {eventgroupinstance_id: {_eq: $eventgroupinstance_id}}}, order_by: {id: asc}) {
-        id
-        command_name
-        display_id
-        display_params
-        operator {
-            username
-        }
-        callback {
-            display_id
-            payload {
+        eventstepinstances(order_by: [{order: asc}, {id: asc}]) {
+            id
+            status
+            created_at
+            updated_at
+            end_timestamp
+            environment
+            inputs
+            outputs
+            action_data
+            user_interaction
+            user_interaction_response
+            user_interaction_resolved_at
+            user_interaction_resolver {
+                username
+            }
+            stdout
+            stderr
+            eventstep {
+                name
+                description
+                action
+                depends_on
+                environment
+                inputs
+                outputs
+                action_data
+            }
+            callbacks(order_by: {id: asc}) {
+                id
+                display_id
+                user
+                host
+                pid
+                process_name
+            }
+            filemeta(order_by: {id: asc}) {
+                id
+                agent_file_id
+                filename_text
+                full_remote_path_text
+                deleted
+                comment
+                size
+            }
+            payloads(order_by: {id: asc}) {
+                id
+                uuid
+                build_phase
+                deleted
                 payloadtype {
                     name
+                }
+                filemetum {
+                    id
+                    filename_text
+                    agent_file_id
+                }
+            }
+            tasks(order_by: {id: asc}) {
+                id
+                display_id
+                command_name
+                display_params
+                operator {
+                    username
+                }
+                callback {
+                    display_id
+                    payload {
+                        payloadtype {
+                            name
+                        }
+                    }
+                }
+            }
+            apitokens(order_by: {id: asc}) {
+                id
+                name
+                deleted
+                active
+                scopes
+                token_type
+                created_by_operator {
+                    username
                 }
             }
         }
     }
 }
 `;
+
+const inspectorViews = [
+    {name: "Output", Icon: DescriptionOutlinedIcon},
+    {name: "Effects", Icon: BoltOutlinedIcon},
+];
+const waitingStepStatuses = ["queued", "awaiting_approval", "input_needed"];
 const EventingDialogState = ({description, onClose, title, type = "loading"}) => {
     const StateComponent = type === "error" ? MythicErrorState : MythicLoadingState;
     return (
@@ -264,57 +211,17 @@ const EventingMetadataPair = ({label, original, instance, originalLabel="Configu
         </div>
     </div>
 )
-const EventingDetailSection = ({title, subtitle, count, actions, children, className = "", collapsible = false, defaultExpanded = false}) => {
-    const [expanded, setExpanded] = React.useState(defaultExpanded);
-    const isExpanded = collapsible ? expanded : true;
-    const hasCount = count !== undefined && count !== null;
-    const hasPositiveCount = Number(count) > 0;
-    const toggleExpanded = () => {
-        if(collapsible){
-            setExpanded((expanded) => !expanded);
-        }
-    }
-    return (
-        <div className={`mythic-eventing-detail-section bg-surface border-subtle rounded${collapsible ? " mythic-eventing-detail-section-collapsible" : ""} ${isExpanded ? "mythic-eventing-detail-section-expanded" : "mythic-eventing-detail-section-collapsed"} ${className} min-w-0 overflow-hidden`.trim()}>
-            <div className="mythic-eventing-detail-section-header items-center flex gap-6 justify-between bg-neutral-1 border-b-subtle">
-                {collapsible ? (
-                    <button
-                        aria-expanded={isExpanded}
-                        className="mythic-eventing-detail-section-toggle border-none items-center flex flex-fill gap-4 min-w-0 cursor-pointer text-primary text-left"
-                        onClick={toggleExpanded}
-                        type="button"
-                    >
-                        <ExpandMoreIcon className="mythic-eventing-detail-section-toggle-icon flex-none text-muted" fontSize="small" />
-                        <span className="mythic-eventing-detail-section-title-stack flex flex-column min-w-0">
-                            <span className="mythic-eventing-detail-section-title text-primary text-sm font-850 leading-120">{title}</span>
-                            {subtitle &&
-                                <span className="mythic-eventing-detail-section-subtitle text-xs font-600 text-muted">{subtitle}</span>
-                            }
-                        </span>
-                    </button>
-                ) : (
-                    <div className="mythic-eventing-detail-section-title-stack flex flex-column min-w-0">
-                        <div className="mythic-eventing-detail-section-title text-primary text-sm font-850 leading-120">{title}</div>
-                        {subtitle &&
-                            <div className="mythic-eventing-detail-section-subtitle text-xs font-600 text-muted">{subtitle}</div>
-                        }
-                    </div>
-                )}
-                <div className="mythic-eventing-detail-section-actions items-center flex flex-none gap-3 justify-end">
-                    {hasCount &&
-                        <span className={`mythic-eventing-detail-count text-xs font-850 leading-100 items-center inline-flex justify-center rounded${hasPositiveCount ? " mythic-eventing-detail-count-active mythic-tone-primary bg-tone-1 border border-tone-2 text-primary" : " mythic-eventing-detail-count-empty font-750 bg-neutral-1 border-subtle text-muted"}`}>{count}</span>
-                    }
-                    {actions}
-                </div>
+const EventingDetailSection = ({title, subtitle, children}) => (
+    <div className="mythic-eventing-detail-section mythic-eventing-detail-section-expanded bg-surface border-subtle rounded min-w-0 overflow-hidden">
+        <div className="mythic-eventing-detail-section-header flex items-center bg-neutral-1 border-b-subtle">
+            <div className="mythic-eventing-detail-section-title-stack flex flex-column min-w-0">
+                <div className="mythic-eventing-detail-section-title text-primary text-sm font-850 leading-120">{title}</div>
+                {subtitle && <div className="mythic-eventing-detail-section-subtitle text-xs font-600 text-muted">{subtitle}</div>}
             </div>
-            {isExpanded &&
-                <div className="mythic-eventing-detail-section-body p-6 min-w-0">
-                    {children}
-                </div>
-            }
         </div>
-    )
-}
+        <div className="mythic-eventing-detail-section-body p-6 min-w-0">{children}</div>
+    </div>
+)
 const EventingCodeBlock = ({value, emptyText="No data"}) => {
     const theme = useTheme();
     const displayValue = stringifyEventingValue(value);
@@ -371,262 +278,505 @@ const stringifyEventingValue = (value) => {
         return String(value);
     }
 }
-export function EventStepInstanceDetailDialog({selectedEventStepInstance, onClose}) {
-    const theme = useTheme();
-    const [data, setData] = React.useState({});
-    const [deletePayload] = useMutation(payloadsDelete, {
-        onCompleted: (completedData) => {
-            if(completedData.deleteFile.status === "success"){
-                const updatedPayloads = data.eventstepinstance_by_pk.payloads.map( p => {
-                    if(completedData.deleteFile.payload_ids.includes(p.id)){
-                        return {...p, deleted: true};
-                    }else{
-                        return {...p}
-                    }
-                });
-                let tempData = {...data};
-                tempData.eventstepinstance_by_pk.payloads = updatedPayloads;
-                setData(tempData);
-                snackActions.success("Successfully deleted");
-            }else{
-                snackActions.error(completedData.deleteFile.error);
-            }
-        },
-        onError: (data) => {
-            snackActions.warning("Failed to delete payload");
-            console.log(data);
-        }
-    });
-    const [expandStdout, setExpandStdout] = React.useState(false);
-    const [expandStderr, setExpandStderr] = React.useState(false);
-    const [expandStepTable, setExpandStepTable] = React.useState(false);
-    const {loading} = useQuery(get_eventstepinstance, {
-        fetchPolicy: "no-cache",
-        variables: {eventstepinstance_id: selectedEventStepInstance},
-        onCompleted: (completedData) => {
-            setData(completedData);
-        },
-        onError: (data) => {
-        }
-    })
-    if (loading){
-        return <EventingDialogState title="Loading step details" description="Fetching runtime metadata and generated resources for this step." onClose={onClose} />
-    }
-    if (!data?.eventstepinstance_by_pk){
-        return <EventingDialogState type="error" title="Unable to load step details" description="Mythic did not return data for this eventing step instance." onClose={onClose} />
-    }
-    const stepInstance = data.eventstepinstance_by_pk;
-    const stepDefinition = stepInstance.eventstep;
-    const hasStdout = stepInstance.stdout !== undefined && stepInstance.stdout !== null && stepInstance.stdout !== "";
-    const hasStderr = stepInstance.stderr !== undefined && stepInstance.stderr !== null && stepInstance.stderr !== "";
-    return (
-        <>
-            <EventingDialogTitle
-                actions={<EventingHeaderDuration data={stepInstance} />}
-                meta={
-                    <>
-                        <EventingDetailSquareChipWrapper label="Action" value={stepDefinition.action} />
-                        <EventingDetailSquareChipWrapper label="Depends on" value={stepDefinition.depends_on?.length > 0 ? stepDefinition.depends_on.join(", ") : "None"} />
-                    </>
-                }
-                statusData={stepInstance}
-                subtitle={stepDefinition.description}
-                title={stepDefinition.name}
-            />
-            <DialogContent dividers={true} className="mythic-eventing-detail-dialog-content flex flex-column gap-6 overflow-auto bg-page">
-                <EventingDetailSection
-                    title="Metadata"
-                    subtitle="Compare configured step values with the values captured during this execution."
-                >
-                    <Accordion
-                        className="mythic-eventing-detail-accordion bg-surface border-subtle mythic-eventing-metadata-accordion overflow-hidden rounded"
-                        TransitionProps={{ unmountOnExit: true }}
-                        defaultExpanded={false}
-                        onChange={() => {setExpandStepTable(!expandStepTable)}} expanded={expandStepTable}
-                    >
-                        <AccordionSummary expandIcon={<ExpandMoreIcon />} aria-controls={`panel1c-metadata`}>
-                            Original and runtime metadata
-                        </AccordionSummary>
-                        <AccordionDetails>
-                            <div className="mythic-eventing-metadata-comparison flex flex-column gap-5">
-                                <EventingMetadataPair label="Environment" original={stepDefinition.environment} instance={stepInstance.environment} />
-                                <EventingMetadataPair label="Inputs" original={stepDefinition.inputs} instance={stepInstance.inputs} />
-                                <EventingMetadataPair label="Outputs" original={stepDefinition.outputs} instance={stepInstance.outputs} />
-                                <EventingMetadataPair label="Action data" original={stepDefinition.action_data} instance={stepInstance.action_data} />
-                                <EventingMetadataPair label="User interaction" original={stepDefinition.user_interaction} instance={stepInstance.user_interaction_response} originalLabel="Configured" instanceLabel="Response" />
-                            </div>
-                        </AccordionDetails>
-                    </Accordion>
-                </EventingDetailSection>
-                <EventingDetailSection
-                    collapsible
-                    count={(hasStdout ? 1 : 0) + (hasStderr ? 1 : 0)}
-                    title="Execution output"
-                    subtitle="Output streams captured while this step ran."
-                >
-                    {!hasStdout && !hasStderr ? (
-                        <EventingSectionEmpty
-                            title="No output captured"
-                            description="This step did not write stdout or stderr."
-                        />
-                    ) : (
-                        <>
-                            {hasStdout && (
-                                <Accordion className="mythic-eventing-detail-accordion bg-surface border-subtle overflow-hidden rounded" TransitionProps={{unmountOnExit: true}} defaultExpanded={false}
-                                           onChange={() => {
-                                               setExpandStdout(!expandStdout)
-                                           }} expanded={expandStdout}
-                                >
-                                    <AccordionSummary
-                                        expandIcon={<ExpandMoreIcon />}
-                                        aria-controls={`panel1c-stdout`}
-                                    >
-                                        View stdout
-                                    </AccordionSummary>
-                                    <AccordionDetails>
-                                        <AceEditor
-                                            mode="text"
-                                            theme={theme.palette.mode === "dark" ? "monokai" : "xcode"}
-                                            fontSize={14}
-                                            showGutter={true}
-                                            height={"160px"}
-                                            highlightActiveLine={true}
-                                            value={stepInstance.stdout || ""}
-                                            width={"100%"}
-                                            minLines={4}
-                                            maxLines={30}
-                                            setOptions={{
-                                                showLineNumbers: true,
-                                                tabSize: 4,
-                                                useWorker: false
-                                            }}/>
-                                    </AccordionDetails>
-                                </Accordion>
-                            )}
-                            {hasStderr && (
-                                <Accordion className="mythic-eventing-detail-accordion bg-surface border-subtle overflow-hidden rounded" TransitionProps={{ unmountOnExit: true }} defaultExpanded={false}
-                                           onChange={() => {setExpandStderr(!expandStderr)}} expanded={expandStderr}
-                                >
-                                    <AccordionSummary
-                                        expandIcon={<ExpandMoreIcon />}
-                                        aria-controls={`panel1c-stderr`}
-                                    >
-                                        View stderr
-                                    </AccordionSummary>
-                                    <AccordionDetails>
-                                        <AceEditor
-                                            mode="text"
-                                            theme={theme.palette.mode === "dark" ? "monokai" : "xcode"}
-                                            fontSize={14}
-                                            showGutter={true}
-                                            height={"160px"}
-                                            highlightActiveLine={true}
-                                            value={stepInstance.stderr || ""}
-                                            width={"100%"}
-                                            minLines={4}
-                                            maxLines={30}
-                                            setOptions={{
-                                                showLineNumbers: true,
-                                                tabSize: 4,
-                                                useWorker: false
-                                            }}/>
-                                    </AccordionDetails>
-                                </Accordion>
-                            )}
-                        </>
-                    )}
-                </EventingDetailSection>
-                <EventDetailsCallbacksTable callbacks={stepInstance.callbacks} />
-                <EventDetailsFilesTable files={stepInstance.filemeta} />
-                <EventDetailsPayloadsTable payloads={stepInstance.payloads} deletePayload={deletePayload} />
-                <EventDetailsTaskTable tasks={stepInstance.tasks} />
-                <EventDetailsAPITokensTable tokens={stepInstance.apitokens} />
-            </DialogContent>
-            <DialogActions className="mythic-eventing-detail-dialog-actions gap-4 bg-surface border-t-subtle">
-                <MythicActionButton compact onClick={onClose} variant="outlined">
-                    Close
-                </MythicActionButton>
-            </DialogActions>
-        </>
-    )
-}
-export function EventGroupInstanceDetailDialog({selectedEventGroupInstance, onClose}) {
-    const [data, setData] = React.useState({});
-    const {loading} = useQuery(get_eventgroupinstance, {
-        fetchPolicy: "no-cache",
-        variables: {eventgroupinstance_id: selectedEventGroupInstance},
-        onCompleted: (completedData) => {
-            setData(completedData);
-        },
-        onError: (data) => {
-        }
-    });
-    const [deletePayload] = useMutation(payloadsDelete, {
-        onCompleted: (completedData) => {
-            if(completedData.deleteFile.status === "success"){
-                const updatedPayloads = data.payload.map( p => {
-                    if(completedData.deleteFile.payload_ids.includes(p.id)){
-                        return {...p, deleted: true};
-                    }else{
-                        return {...p}
-                    }
-                });
-                setData({...data, payload: updatedPayloads});
-                snackActions.success("Successfully deleted");
-            }else{
-                snackActions.error(completedData.deleteFile.error);
-            }
 
-        },
-        onError: (data) => {
-            snackActions.warning("Failed to delete payload");
-            console.log(data);
-        }
+export function EventGroupInstanceDetailDialog({selectedEventGroupInstance, initialStepId = null, onClose}) {
+    const [selectedStepId, setSelectedStepId] = React.useState(initialStepId);
+    const [view, setView] = React.useState("Output");
+    const [outputTab, setOutputTab] = React.useState(initialStepId === null ? "Logs" : "Values");
+    const [rawJson, setRawJson] = React.useState(false);
+    const outputPanelId = React.useId();
+    const {data, loading, error, refetch} = useQuery(getEventGroupRun, {
+        fetchPolicy: "no-cache",
+        variables: {eventgroup_instance_id: selectedEventGroupInstance},
     });
-    if (loading){
-        return <EventingDialogState title="Loading workflow instance" description="Fetching generated resources and trigger metadata for this workflow run." onClose={onClose} />
+    const run = data?.eventgroupinstance_by_pk;
+
+    if (!run) {
+        return loading ? (
+            <EventingDialogState title="Loading workflow instance" description="Fetching this run and its steps." onClose={onClose} />
+        ) : (
+            <EventingDialogState type="error" title="Unable to load workflow instance"
+                description={error?.message || "Mythic did not return this workflow instance."} onClose={onClose} />
+        );
     }
-    if (!data?.eventgroupinstance_by_pk){
-        return <EventingDialogState type="error" title="Unable to load workflow instance" description="Mythic did not return data for this eventing workflow instance." onClose={onClose} />
-    }
-    const groupInstance = data.eventgroupinstance_by_pk;
+
+    const steps = run.eventstepinstances;
+    const selectedStep = steps.find(step => step.id === selectedStepId);
+    const visibleSteps = selectedStepId === null ? steps : steps.filter(step => step.id === selectedStepId);
+
     return (
         <>
             <EventingDialogTitle
-                actions={<EventingHeaderDuration data={groupInstance} />}
+                title={run.eventgroup?.name}
+                subtitle={run.eventgroup?.description}
+                actions={<EventingHeaderDuration data={run} />}
                 meta={
                     <>
-                        <EventingDetailSquareChipWrapper label="Instance" value={selectedEventGroupInstance} />
-                        <EventingDetailSquareChipWrapper label="Trigger" value={groupInstance.trigger} />
+                        <EventingDetailSquareChipWrapper label="Instance" value={run.id} />
+                        <EventingDetailSquareChipWrapper label="Trigger" value={run.trigger} />
                     </>
                 }
-                statusData={groupInstance}
-                subtitle={groupInstance.eventgroup?.description}
-                title={groupInstance.eventgroup?.name}
             />
-            <DialogContent dividers={true} className="mythic-eventing-detail-dialog-content flex flex-column gap-6 overflow-auto bg-page">
-                <EventingDetailSection
-                    title="Instance metadata"
-                    subtitle="Runtime values captured for this workflow instance."
-                >
-                    <div className="mythic-eventing-metadata-comparison flex flex-column gap-5 mythic-eventing-metadata-comparison-single">
-                        <EventingMetadataPair label="Environment" original={groupInstance.environment} instance={groupInstance.trigger_metadata} originalLabel="Environment" instanceLabel="Trigger metadata" />
+            <DialogContent dividers className="mythic-eventing-detail-dialog-content overflow-hidden bg-page">
+                <Split direction="horizontal" sizes={[30, 70]} minSize={[100, 100]} gutterSize={8} snapOffset={0}
+                       className="mythic-horizontal-split flex h-full min-h-0 min-w-0 overflow-hidden w-full">
+                    <div className="flex flex-column gap-4 min-w-0 overflow-auto p-4 bg-surface border-subtle rounded">
+                        <nav aria-label="Inspector view" className="flex flex-column">
+                            <Typography className="px-3 text-muted" variant="body2">View</Typography>
+                            {inspectorViews.map(({name, Icon}) => (
+                                <ListItemButton key={name} selected={view === name} aria-current={view === name ? "true" : undefined}
+                                                className={`gap-4 border-b-subtle${view === name ? " mythic-eventing-list-item-selected rounded" : ""}`}
+                                                onClick={() => setView(name)}>
+                                    <Icon fontSize="small" />
+                                    {name}
+                                </ListItemButton>
+                            ))}
+                        </nav>
+                        <nav aria-label="Step scope" className="flex flex-column">
+                            <Typography className="px-3 text-muted" variant="body2">Scope</Typography>
+                            <ListItemButton selected={selectedStepId === null} aria-current={selectedStepId === null ? "true" : undefined}
+                                            className={selectedStepId === null ? "border-accent rounded" : "border-b-subtle"} onClick={() => setSelectedStepId(null)}>
+                                All steps
+                            </ListItemButton>
+                            {steps.map(step => {
+                                const name = step.eventstep?.name;
+                                return (
+                                    <ListItemButton key={step.id} selected={selectedStepId === step.id}
+                                                    aria-current={selectedStepId === step.id ? "true" : undefined}
+                                                    aria-label={`${name}, ${getMythicStatusConfig(step.status).label}`}
+                                                    className={`gap-3 ${selectedStepId === step.id ? "border-accent rounded" : "border-b-subtle"}`}
+                                                    onClick={() => setSelectedStepId(step.id)}>
+                                        <MythicStatusIcon status={step.status} fontSize="small" tooltip />
+                                        <span className="flex-fill min-w-0 wrap-anywhere">{name}</span>
+                                        <span className="flex-none whitespace-nowrap">
+                                            {step.status === "skipped" || step.status === "cancelled" ? (
+                                                <Typography variant="caption" color="textSecondary">Did not run</Typography>
+                                            ) : <GetTimeDuration data={step} customStyle={{float: "none"}} />}
+                                        </span>
+                                    </ListItemButton>
+                                );
+                            })}
+                        </nav>
                     </div>
-                </EventingDetailSection>
-                <EventDetailsCallbacksTable callbacks={data?.callback} includeContext />
-                <EventDetailsFilesTable files={data?.filemeta} />
-                <EventDetailsPayloadsTable payloads={data.payload} deletePayload={deletePayload} />
-                <EventDetailsTaskTable tasks={data.task} />
-                <EventDetailsAPITokensTable tokens={data?.apitokens} />
+                    <div className="flex flex-column gap-4 min-w-0 min-h-0 overflow-auto p-4">
+                        {selectedStepId !== null && !selectedStep && (
+                            <EventingSectionEmpty title="Step details unavailable" description="Select All steps to inspect the rest of the run." />
+                        )}
+                        {(selectedStepId === null || selectedStep) && view === "Overview" && (
+                            selectedStep ? (
+                                <>
+                                    <div className="items-center flex flex-wrap gap-4">
+                                        <MythicStatusChip status={selectedStep.status} />
+                                        <Typography variant="h6">{selectedStep.eventstep?.name}</Typography>
+                                    </div>
+                                    {selectedStep.eventstep?.description && <Typography>{selectedStep.eventstep.description}</Typography>}
+                                    <div className="flex flex-wrap gap-3">
+                                        <EventingDetailSquareChipWrapper label="Action" value={selectedStep.eventstep?.action} />
+                                        <EventingDetailSquareChipWrapper label="Depends on" value={selectedStep.eventstep?.depends_on?.join(", ") || "None"} />
+                                    </div>
+                                    {(Object.keys(selectedStep.user_interaction ?? {}).length > 0 ||
+                                        Object.keys(selectedStep.user_interaction_response ?? {}).length > 0) && (
+                                        <EventingDetailSection title="Approval and input">
+                                            {selectedStep.user_interaction_resolved_at && (
+                                                <Typography variant="body2">
+                                                    Responded {selectedStep.user_interaction_resolver?.username && <>by {selectedStep.user_interaction_resolver.username} </>}
+                                                    <MythicTimestamp>{selectedStep.user_interaction_resolved_at}</MythicTimestamp>
+                                                </Typography>
+                                            )}
+                                            <EventingMetadataPair label="User interaction"
+                                                original={JSON.stringify(selectedStep.user_interaction ?? {})}
+                                                instance={JSON.stringify(selectedStep.user_interaction_response ?? {})}
+                                                originalLabel="Request" instanceLabel="Response" />
+                                        </EventingDetailSection>
+                                    )}
+                                </>
+                            ) : (
+                                <>
+                                    <EventingMetadataPair label="Run metadata. Select a step for more details" original={run.environment} instance={run.trigger_metadata}
+                                                         originalLabel="Environment" instanceLabel="Trigger metadata" />
+                                </>
+                            )
+                        )}
+                        {(selectedStepId === null || selectedStep) && view === "Output" && (
+                            <>
+                                <div className="items-center flex flex-wrap gap-4 justify-between">
+                                    <div className="items-center flex flex-wrap gap-4">
+                                        {selectedStep && <MythicStatusChip status={selectedStep.status} />}
+                                        <Typography variant="h6">{selectedStep ? selectedStep.eventstep?.name : "All steps"}</Typography>
+                                    </div>
+                                    {outputTab !== "Logs" && visibleSteps.length > 0 && (
+                                        <MythicActionButton compact variant="outlined" aria-pressed={rawJson} onClick={() => setRawJson(!rawJson)}>
+                                            Raw JSON
+                                        </MythicActionButton>
+                                    )}
+                                </div>
+                                <MythicPageTabs value={outputTab} onChange={(_, value) => setOutputTab(value)} aria-label="Step output">
+                                    {["Inputs", "Outputs", "Action Data", "Env", "Logs", "Interactions"].map(tab => (
+                                        <Tab key={tab} label={tab} value={tab} id={`${outputPanelId}-${tab}`} aria-controls={outputPanelId} />
+                                    ))}
+                                </MythicPageTabs>
+                                <div role="tabpanel" id={outputPanelId} aria-labelledby={`${outputPanelId}-${outputTab}`}
+                                     className="flex flex-column gap-6 min-w-0">
+                                    {visibleSteps.length === 0 && <EventingSectionEmpty title="No steps available" />}
+                                    {visibleSteps.map(step => {
+                                        const pending = waitingStepStatuses.includes(step.status) || step.status === "running";
+                                        const skipped = step.status === "skipped";
+                                        const hasLogs = !pending && !skipped && Boolean(step.stdout || step.stderr);
+                                        return (
+                                            <section key={step.id} className="flex flex-column gap-3 min-w-0">
+                                                {selectedStepId === null && (
+                                                    <div className="items-center flex flex-wrap gap-4">
+                                                        <MythicStatusChip status={step.status} />
+                                                        <Typography variant="subtitle1">{step.eventstep?.name}</Typography>
+                                                    </div>
+                                                )}
+                                                {outputTab === "Inputs" ? (
+                                                    <EventingStepValues step={step} rawJson={rawJson} label={"Inputs"} field={"inputs"} />
+                                                ) : outputTab === "Outputs" ? (
+                                                    <EventingStepValues step={step} rawJson={rawJson} label={"Outputs"} field={"outputs"} />
+                                                ) : outputTab === "Action Data" ? (
+                                                    <EventingStepValues step={step} rawJson={rawJson} label={"Action Data"} field={"action_data"} />
+                                                ) : outputTab === "Env" ? (
+                                                    <EventingStepValues step={step} rawJson={rawJson} label={"Env"} field={"environment"} />
+                                                ) : outputTab === "Interactions" ? (
+                                                    (Object.keys(step.user_interaction ?? {}).length > 0 ||
+                                                        Object.keys(step.user_interaction_response ?? {}).length > 0) && (
+                                                        <EventingDetailSection title="Approval and input">
+                                                            {step.user_interaction_resolved_at && (
+                                                                <Typography variant="body2">
+                                                                    Responded {step.user_interaction_resolver?.username && <>by {step.user_interaction_resolver.username} </>}
+                                                                    <MythicTimestamp>{step.user_interaction_resolved_at}</MythicTimestamp>
+                                                                </Typography>
+                                                            )}
+                                                            <EventingMetadataPair label="User interaction"
+                                                                                  original={JSON.stringify(step.user_interaction ?? {})}
+                                                                                  instance={JSON.stringify(step.user_interaction_response ?? {})}
+                                                                                  originalLabel="Request" instanceLabel="Response" />
+                                                        </EventingDetailSection>
+                                                    )
+                                                ) : outputTab === "Logs" ? (
+                                                    hasLogs ? (
+                                                        <>
+                                                            {(step.status === "error" || step.status === "cancelled") && (
+                                                                <Typography variant="body2" color="textSecondary">Stored logs may include a previous attempt.</Typography>
+                                                            )}
+                                                            {["stdout", "stderr"].map(stream => step[stream] && (
+                                                                <div key={stream} className="min-w-0">
+                                                                    <Typography variant="subtitle2">{stream}</Typography>
+                                                                    <pre className="p-4 font-mono whitespace-pre-wrap wrap-anywhere bg-surface-muted border-subtle rounded">
+                                                                    {step[stream]}
+                                                                </pre>
+                                                                </div>
+                                                            ))}
+                                                        </>
+                                                    ) : (
+                                                        <Typography variant="body2" color="textSecondary">
+                                                            {skipped ? "Did not run" : pending ? "Logs pending" : "No logs captured"}
+                                                        </Typography>
+                                                    )
+                                                ) : null
+                                                }
+                                            </section>
+                                        );
+                                    })}
+                                </div>
+                            </>
+                        )}
+                        {(selectedStepId === null || selectedStep) && view === "Effects" && (
+                            <EventingRunEffects steps={visibleSteps} scope={selectedStepId} onSelectStep={setSelectedStepId} refetch={refetch} />
+                        )}
+                    </div>
+                </Split>
             </DialogContent>
             <DialogActions className="mythic-eventing-detail-dialog-actions gap-4 bg-surface border-t-subtle">
-                <MythicActionButton compact onClick={onClose} variant="outlined">
-                    Close
-                </MythicActionButton>
+                <MythicActionButton compact onClick={onClose} variant="outlined">Close</MythicActionButton>
             </DialogActions>
         </>
-    )
+    );
 }
+const usedTextClassName = "border-accent rounded"
+function EventingStepValues({step, rawJson, field}) {
+    const waiting = waitingStepStatuses.includes(step.status);
+    const skipped = step.status === "skipped";
+    const uncertain = step.status === "error" || step.status === "cancelled";
+    const unavailable = field !== "environment" && (skipped || waiting || (field === "outputs" && step.status === "running"));
+    const configured = step.eventstep?.[field];
+    const section =  {
+        key: field,
+        configured,
+        runtime: unavailable ? undefined : step[field],
+        missing: unavailable ? (skipped ? "Did not run" : "Pending") : "",
+    }
+    const configuredFields = configured === undefined || configured === null ? {} : typeof configured === "object" ? configured : {Value: configured};
+    const runtimeFields = section.runtime === undefined || section.runtime === null ? {} : typeof section.runtime === "object" ? section.runtime : {Value: section.runtime};
+    const fields = new Set([...Object.keys(configuredFields), ...Object.keys(runtimeFields)]);
+    return (
+        <>
+            {uncertain && (
+                <Typography variant="body2" color="textSecondary">
+                    Stored values may include configuration defaults or data from a previous attempt.
+                </Typography>
+            )}
+            {rawJson ? (
+                <>
+                    <EventingMetadataPair label={""} originalLabel="Configured" instanceLabel={uncertain ? "Stored snapshot" : "This run"}
+                        original={JSON.stringify(section.configured)}
+                        instance={JSON.stringify(section.runtime)}
+                    />
+                </>
+            ) : (
+                <TableContainer className="flex-none border-subtle rounded overflow-auto">
+                    <Table size="small" aria-label="Configured and runtime values">
+                        <TableHead className="bg-surface-muted">
+                            <TableRow>
+                                <MythicStyledTableCell>Field</MythicStyledTableCell>
+                                <MythicStyledTableCell width="35%">Configured</MythicStyledTableCell>
+                                <MythicStyledTableCell width="35%">{uncertain ? "Stored snapshot" : "This run"}</MythicStyledTableCell>
+                            </TableRow>
+                        </TableHead>
+                                <TableBody key={field}>
+                                    {fields.size === 0 && (
+                                        <TableRow>
+                                            <MythicStyledTableCell colSpan={2} className="text-muted">
+                                                {step.eventstep ? "No fields configured" : "Definition unavailable"}
+                                            </MythicStyledTableCell>
+                                            <MythicStyledTableCell className="text-muted">{section.missing}</MythicStyledTableCell>
+                                        </TableRow>
+                                    )}
+                                    {[...fields].map(field => {
+                                        const configuredValue = Object.prototype.hasOwnProperty.call(configuredFields, field)
+                                            ? JSON.stringify(configuredFields[field]) : undefined;
+                                        const runtimeValue = Object.prototype.hasOwnProperty.call(runtimeFields, field)
+                                            ? JSON.stringify(runtimeFields[field]) : undefined;
+                                        const changed = runtimeValue !== undefined && configuredValue !== runtimeValue;
+                                        return (
+                                            <TableRow key={field}>
+                                                <MythicStyledTableCell component="th" scope="row" className="font-mono wrap-anywhere">{field}</MythicStyledTableCell>
+                                                <MythicStyledTableCell className={`wrap-anywhere ${changed ? "" : usedTextClassName}`}>
+                                                    {configuredValue === undefined
+                                                        ? <span className="text-muted">{step.eventstep ? "" : "Definition unavailable"}</span>
+                                                        : <code className={changed ? "text-muted" : ""}>{configuredValue}</code>}
+                                                </MythicStyledTableCell>
+                                                <MythicStyledTableCell className={`wrap-anywhere ${changed ? usedTextClassName : ""}`}>
+                                                    {runtimeValue === undefined
+                                                        ? <span className="text-muted">{section.missing}</span>
+                                                        : <code className={changed ? "" : "text-muted"}>{runtimeValue}</code>}
+                                                </MythicStyledTableCell>
+                                            </TableRow>
+                                        );
+                                    })}
+                                </TableBody>
+                    </Table>
+                </TableContainer>
+            )}
+        </>
+    );
+}
+
+const effectTypes = [
+    {key: "filemeta", label: "Files", Icon: DescriptionOutlinedIcon},
+    {key: "payloads", label: "Payloads", Icon: LayersOutlinedIcon},
+    {key: "callbacks", label: "Callbacks", Icon: LinkIcon},
+    {key: "tasks", label: "Tasks", Icon: TaskAltIcon},
+    {key: "apitokens", label: "API tokens", Icon: KeyOutlinedIcon},
+];
+
+function EventingRunEffects({steps, scope, onSelectStep, refetch}) {
+    const [type, setType] = React.useState("all");
+    const [search, setSearch] = React.useState("");
+    const [payloadDetails, setPayloadDetails] = React.useState(null);
+    const [payloadToDelete, setPayloadToDelete] = React.useState(null);
+    const effectsPanelId = React.useId();
+    const [deletePayload] = useMutation(payloadsDelete, {
+        onCompleted: ({updatePayload}) => {
+            if (updatePayload.status === "success") {
+                snackActions.success("Successfully deleted");
+                refetch().catch(() => snackActions.warning("Unable to refresh generated resources"));
+            } else {
+                snackActions.error(updatePayload.error);
+            }
+        },
+        onError: () => snackActions.warning("Failed to delete payload"),
+    });
+    const [downloadBulk, {loading: downloading}] = useMutation(downloadBulkQuery, {
+        onCompleted: ({downloadBulk}) => {
+            snackActions.dismiss();
+            if (downloadBulk.status === "success") {
+                snackActions.success(<SnackMessage file_id={downloadBulk.file_id} />,
+                    {toastId: downloadBulk.file_id, autoClose: false, closeOnClick: false});
+            } else {
+                snackActions.error(downloadBulk.error);
+            }
+        },
+        onError: () => {
+            snackActions.dismiss();
+            snackActions.error("Failed to zip up files");
+        },
+    });
+
+    const counts = Object.fromEntries(effectTypes.map(({key}) => [key, 0]));
+    const effects = steps.flatMap(step => effectTypes.flatMap(({key, Icon}) =>
+        (step[key] || []).map(resource => {
+            counts[key] += 1;
+            const stepName = step.eventstep?.name || `Step #${step.id}`;
+            let name;
+            let detail;
+            let href;
+            let fileId;
+            switch (key) {
+                case "filemeta":
+                    name = b64DecodeUnicode(resource.full_remote_path_text || "") ||
+                        b64DecodeUnicode(resource.filename_text || "") || `File #${resource.id}`;
+                    detail = [getStringSize({cellData: {plaintext: resource.size ?? ""}}),
+                        resource.deleted && "Deleted", resource.comment].filter(Boolean).join(" · ");
+                    fileId = resource.deleted ? undefined : resource.agent_file_id;
+                    break;
+                case "payloads":
+                    name = b64DecodeUnicode(resource.filemetum?.filename_text || "") || `Payload #${resource.id}`;
+                    detail = [resource.payloadtype?.name, resource.deleted && "Deleted"].filter(Boolean).join(" · ");
+                    fileId = resource.build_phase === "success" && !resource.deleted ? resource.filemetum?.agent_file_id : undefined;
+                    break;
+                case "callbacks":
+                    name = `C-${resource.display_id}`;
+                    detail = ["Callback", [resource.user, resource.host].filter(Boolean).join(" @ "),
+                        resource.pid && `PID ${resource.pid}`, resource.process_name].filter(Boolean).join(" · ");
+                    href = `/new/callbacks/${resource.display_id}`;
+                    break;
+                case "tasks":
+                    name = `T-${resource.display_id}`;
+                    detail = [[resource.command_name].filter(Boolean).join(" "),
+                        resource.callback?.payload?.payloadtype?.name, resource.operator?.username].filter(Boolean).join(" · ");
+                    href = `/new/task/${resource.display_id}`;
+                    break;
+                case "apitokens":
+                    name = resource.name || `API token #${resource.id}`;
+                    detail = [resource.deleted ? "Deleted" : resource.active ? "Active" : "Inactive",
+                        resource.token_type, resource.created_by_operator?.username, resource.scopes?.join(", ")].filter(Boolean).join(" · ");
+                    break;
+                default:
+                    return null;
+            }
+            return {key, Icon, name, detail, href, fileId, resource, stepName, stepId: step.id};
+        })
+    )).filter(Boolean);
+    const searchTerm = search.trim().toLowerCase();
+    const results = effects.filter(effect =>
+        (type === "all" || effect.key === type) &&
+        [effect.name, effect.detail, effect.stepName, effect.resource.callback?.display_id]
+            .some(value => String(value ?? "").toLowerCase().includes(searchTerm))
+    );
+    const pagination = useMythicClientPagination({items: results, resetKey: `${scope}:${type}:${searchTerm}`});
+    const downloadIds = type === "filemeta" || type === "payloads"
+        ? [...new Set(results.map(effect => effect.fileId).filter(Boolean))]
+        : [];
+
+    return (
+        <>
+            <div>
+                <Typography variant="h6">Effects</Typography>
+                <Typography variant="body2" color="textSecondary">
+                    {scope === null ? "All steps" : steps[0]?.eventstep?.name || `Step #${scope}`} · {effects.length} recorded {effects.length === 1 ? "effect" : "effects"}
+                </Typography>
+            </div>
+            <MythicPageTabs value={type} onChange={(_, value) => setType(value)} aria-label="Effect type">
+                <Tab value="all" label={`All ${effects.length}`} id={`${effectsPanelId}-all`} aria-controls={effectsPanelId} />
+                {effectTypes.map(({key, label}) => (
+                    <Tab key={key} value={key} label={`${label} ${counts[key]}`} id={`${effectsPanelId}-${key}`} aria-controls={effectsPanelId} />
+                ))}
+            </MythicPageTabs>
+            <div role="tabpanel" id={effectsPanelId} aria-labelledby={`${effectsPanelId}-${type}`} className="flex flex-column gap-4 min-w-0">
+                <MythicSearchField value={search} name="Search effects" placeholder="Search effects"
+                    onChange={(_, value) => setSearch(value)} />
+                {downloadIds.length > 0 && (
+                    <div>
+                        <MythicActionButton compact variant="outlined" tone="info" startIcon={<ArchiveIcon fontSize="small" />}
+                            disabled={downloading}
+                            onClick={() => {
+                                snackActions.info("Zipping up files...");
+                                downloadBulk({variables: {files: downloadIds}});
+                            }}>
+                            Zip and download
+                        </MythicActionButton>
+                    </div>
+                )}
+                {results.length === 0 ? (
+                    <EventingSectionEmpty title={effects.length === 0 ? "No recorded effects" : "No matching effects"} />
+                ) : (
+                    <>
+                        <TableContainer className="overflow-auto">
+                            <Table size="small" aria-label="Recorded effects">
+                                <TableHead>
+                                    <TableRow>
+                                        <MythicStyledTableCell>Item</MythicStyledTableCell>
+                                        <MythicStyledTableCell>Produced by</MythicStyledTableCell>
+                                    </TableRow>
+                                </TableHead>
+                                <TableBody>
+                                    {pagination.pageData.map(({key, Icon, name, detail, href, fileId, resource, stepName, stepId}) => (
+                                        <TableRow key={`${key}-${resource.id}`} hover>
+                                            <MythicStyledTableCell>
+                                                <div className="items-center flex gap-4 min-w-0">
+                                                    <Icon fontSize="small" className="flex-none text-muted" />
+                                                    <div className="flex-fill min-w-0 wrap-anywhere">
+                                                        {key === "payloads" ? (
+                                                            <Link component="button" type="button" color="textPrimary" underline="hover"
+                                                                  className="text-left font-800" onClick={() => setPayloadDetails(resource)}>{name}</Link>
+                                                        ) : href ? (
+                                                            <Link color="textPrimary" underline="always" target="_blank" rel="noopener" href={href}>{name}</Link>
+                                                        ) : key === "filemeta" && fileId ? (
+                                                            <FileDownloadLinkWithAuth color="textPrimary" underline="always" href={`/direct/download/${fileId}`}>
+                                                                {name}
+                                                            </FileDownloadLinkWithAuth>
+                                                        ) : (
+                                                            <span className="font-800">{name}</span>
+                                                        )}
+                                                        <div className="text-muted text-xs">
+                                                            {detail}
+                                                            {key === "tasks" && resource.callback?.display_id != null && (
+                                                                <> · <Link underline="always" target="_blank" rel="noopener" href={`/new/callbacks/${resource.callback.display_id}`}>
+                                                                    Callback #{resource.callback.display_id}
+                                                                </Link></>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                    {key === "payloads" && (
+                                                        <div className="items-center flex flex-wrap gap-3">
+                                                            <PayloadsTableRowBuildStatus {...resource} />
+                                                            {!resource.deleted && resource.uuid && (
+                                                                <MythicActionButton iconOnly appearance="raised" tone="error" size="small"
+                                                                    aria-label={`Delete ${name}`} onClick={() => setPayloadToDelete(resource)}>
+                                                                    <DeleteIcon fontSize="small" />
+                                                                </MythicActionButton>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </MythicStyledTableCell>
+                                            <MythicStyledTableCell className="wrap-anywhere">
+                                                <Link component="button" type="button" className="text-left" underline="hover"
+                                                      onClick={() => onSelectStep(stepId)}>{stepName}</Link>
+                                            </MythicStyledTableCell>
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </TableContainer>
+                        <MythicClientSideTablePagination pagination={pagination} />
+                    </>
+                )}
+            </div>
+            {payloadDetails && (
+                <MythicDialog fullWidth maxWidth="lg" open onClose={() => setPayloadDetails(null)}
+                    innerDialog={<DetailedPayloadTable {...payloadDetails} payload_id={payloadDetails.id} onClose={() => setPayloadDetails(null)} />} />
+            )}
+            {payloadToDelete && (
+                <MythicConfirmDialog open onClose={() => setPayloadToDelete(null)}
+                    onSubmit={() => deletePayload({variables: {payload_uuid: payloadToDelete.uuid}})} />
+            )}
+        </>
+    );
+}
+
 export function EventStepDetailDialog({selectedEventStep, onClose}) {
     const {loading, data} = useQuery(getEventStep, {
         fetchPolicy: "no-cache",
@@ -691,384 +841,5 @@ export function EventStepDetailDialog({selectedEventStep, onClose}) {
                 </MythicActionButton>
             </DialogActions>
         </>
-    )
-}
-
-
-function EventDetailsCallbacksTable({callbacks, includeContext = false}){
-    const callbackRows = callbacks || [];
-    const callbackCount = callbackRows.length;
-    const pagination = useMythicClientPagination({
-        items: callbackRows,
-        resetKey: includeContext ? "with-context" : "without-context",
-    });
-    return (
-        <EventingDetailSection collapsible title="Callbacks generated" count={callbackCount}>
-            {callbackCount === 0 ? (
-                <EventingSectionEmpty
-                    title="No callbacks generated"
-                    description="This workflow has not produced any callbacks yet."
-                />
-            ) : (
-                <>
-                    <TableContainer className="mythic-eventing-detail-table-wrap mythic-fixed-row-table-wrap overflow-auto">
-                        <Table style={{height: "auto"}}>
-                            <TableHead>
-                                <TableRow>
-                                    <MythicStyledTableCell>Callback</MythicStyledTableCell>
-                                    {includeContext &&
-                                        <MythicStyledTableCell>
-                                            Context
-                                        </MythicStyledTableCell>
-                                    }
-                                </TableRow>
-                            </TableHead>
-                            <TableBody>
-                                {pagination.pageData.map(trackedData => (
-                                    <TableRow key={"callbacks" + trackedData.id} hover>
-                                        <MythicStyledTableCell>
-                                            <Link className="mythic-eventing-resource-link" color="textPrimary" underline="always" target="_blank"
-                                                  href={"/new/callbacks/" + trackedData.display_id}>{trackedData.display_id}</Link>
-                                        </MythicStyledTableCell>
-                                        {includeContext &&
-                                            <MythicStyledTableCell>
-                                                <span className="mythic-eventing-resource-secondary text-muted text-xs font-650 leading-135">
-                                                    {trackedData.user || "unknown"} @ {trackedData.host || "unknown"}
-                                                    {trackedData.pid ? ` (${trackedData.pid})` : ""}
-                                                    {trackedData.process_name ? ` - ${trackedData.process_name}` : ""}
-                                                </span>
-                                            </MythicStyledTableCell>
-                                        }
-                                    </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </TableContainer>
-                    <MythicClientSideTablePagination pagination={pagination} />
-                </>
-            )}
-        </EventingDetailSection>
-    )
-}
-function EventDetailsAPITokensTable({tokens}){
-    const tokenRows = tokens || [];
-    const tokenCount = tokenRows.length;
-    const pagination = useMythicClientPagination({items: tokenRows});
-    return (
-        <EventingDetailSection collapsible title="API tokens generated" count={tokenCount}>
-            {tokenCount === 0 ? (
-                <EventingSectionEmpty
-                    title="No API tokens generated"
-                    description="This workflow has not created any API tokens."
-                />
-            ) : (
-                <>
-                    <TableContainer className="mythic-eventing-detail-table-wrap mythic-fixed-row-table-wrap overflow-auto">
-                        <Table style={{height: "auto"}}>
-                            <TableHead>
-                                <TableRow>
-                                    <MythicStyledTableCell style={{width: "2rem"}}></MythicStyledTableCell>
-                                    <MythicStyledTableCell style={{width: "5rem"}}>Active</MythicStyledTableCell>
-                                    <MythicStyledTableCell style={{width: "12rem"}}>Created By</MythicStyledTableCell>
-                                    <MythicStyledTableCell style={{width: "7rem"}}>Token</MythicStyledTableCell>
-                                    <MythicStyledTableCell style={{width: "9rem"}}>Type</MythicStyledTableCell>
-                                    <MythicStyledTableCell>Name</MythicStyledTableCell>
-                                    <MythicStyledTableCell></MythicStyledTableCell>
-                                </TableRow>
-                            </TableHead>
-                            <TableBody>
-                                {pagination.pageData.map(trackedData => (
-                                    <APITokenRow key={"apitoken" + trackedData.id} {...trackedData}
-                                                 onToggleActive={() => {}}
-                                                 onDeleteAPIToken={() =>{}}
-                                    >
-                                    </APITokenRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </TableContainer>
-                    <MythicClientSideTablePagination pagination={pagination} />
-                </>
-            )}
-        </EventingDetailSection>
-    )
-}
-function EventDetailsPayloadsTable({payloads, deletePayload}){
-    const payloadRows = payloads || [];
-    const payloadCount = payloadRows.length;
-    const pagination = useMythicClientPagination({items: payloadRows});
-    const [openDetailedView, setOpenDetailedView] = React.useState(false);
-    const [openDelete, setOpenDeleteDialog] = React.useState(false);
-    const selectedPayloadRef = React.useRef({});
-    const [downloadBulk] = useMutation(downloadBulkQuery, {
-        onCompleted: (data) => {
-            snackActions.dismiss();
-            if(data.downloadBulk.status === "success"){
-                snackActions.success(<SnackMessage
-                    file_id={data.downloadBulk.file_id}
-                />, {toastId: data.downloadBulk.file_id, autoClose: false, closeOnClick: false});
-            }else{
-                snackActions.error(data.downloadBulk.error);
-            }
-        },
-        onError: (data) => {
-            console.log(data);
-            snackActions.error("Failed to zip up files");
-        }
-    });
-    const onDownloadBulkPayloads = () => {
-        snackActions.info("Zipping up files...");
-        let fileIds = [];
-        for(let i = 0; i < payloadRows.length; i++){
-            if(payloadRows[i].build_phase === "success" && !payloadRows[i].deleted){
-                fileIds.push(payloadRows[i].filemetum.agent_file_id);
-            }
-        }
-        downloadBulk({variables:{files: fileIds}})
-    }
-    const onAcceptDelete = () => {
-        deletePayload({variables: {id: selectedPayloadRef.current.filemetum.id}});
-        setOpenDeleteDialog(false);
-    }
-    const onDeletePayload = (selectedData) => {
-        selectedPayloadRef.current = selectedData;
-        setOpenDeleteDialog(true);
-    }
-    const onViewDetailedData = (selectedData) => {
-        selectedPayloadRef.current = selectedData;
-        setOpenDetailedView(true);
-    }
-    return (
-        <>
-            {openDelete &&
-                <MythicConfirmDialog onClose={() => {setOpenDeleteDialog(false);}} onSubmit={onAcceptDelete} open={openDelete}/>
-            }
-            {openDetailedView &&
-                <MythicDialog fullWidth={true} maxWidth="lg" open={openDetailedView}
-                              onClose={()=>{setOpenDetailedView(false);}}
-                              innerDialog={<DetailedPayloadTable {...selectedPayloadRef.current} payload_id={selectedPayloadRef.current.id} onClose={()=>{setOpenDetailedView(false);}} />}
-                />
-            }
-            <EventingDetailSection
-                collapsible
-                title="Payloads generated"
-                count={payloadCount}
-                actions={
-                    payloadCount > 0 &&
-                    <MythicActionButton compact tone="info" size="small" onClick={onDownloadBulkPayloads}
-                                        variant="outlined" startIcon={<ArchiveIcon fontSize="small" />}
-                    >
-                        Zip and download
-                    </MythicActionButton>
-                }
-            >
-                {payloadCount === 0 ? (
-                    <EventingSectionEmpty
-                        title="No payloads generated"
-                        description="This workflow has not generated any payloads."
-                    />
-                ) : (
-                    <>
-                        <TableContainer className="mythic-eventing-detail-table-wrap mythic-fixed-row-table-wrap overflow-auto">
-                            <Table style={{height: "auto"}}>
-                                <TableHead>
-                                    <TableRow>
-                                        <MythicStyledTableCell style={{width: "2rem"}}></MythicStyledTableCell>
-                                        <MythicStyledTableCell style={{width: "60px"}}>Type</MythicStyledTableCell>
-                                        <MythicStyledTableCell>Filename</MythicStyledTableCell>
-                                        <MythicStyledTableCell style={{width: "3rem"}}>Status</MythicStyledTableCell>
-                                        <MythicStyledTableCell style={{width: "3rem"}}></MythicStyledTableCell>
-                                    </TableRow>
-                                </TableHead>
-                                <TableBody>
-                                    {pagination.pageData.map(trackedData => (
-                                        <TableRow key={"payloads" + trackedData.id} hover>
-                                            <MythicStyledTableCell style={{width: "2rem"}}>
-                                                {!trackedData.deleted &&
-                                                    <MythicStyledTooltip title={"Delete the payload from disk and mark as deleted. No new callbacks can be generated from this payload"}>
-                                                        <MythicActionButton iconOnly appearance="raised" colorMode="hover" tone="error" size="small" disableFocusRipple={true}
-                                                                            disableRipple={true} onClick={()=>{onDeletePayload(trackedData)}}><DeleteIcon fontSize="small" /></MythicActionButton>
-                                                    </MythicStyledTooltip>
-                                                }
-                                            </MythicStyledTableCell>
-                                            <MythicStyledTableCell style={{width: "60px"}}>
-                                                <MythicStyledTooltip title={trackedData.payloadtype.name}>
-                                                    <MythicAgentSVGIcon payload_type={trackedData.payloadtype.name} style={{height: "40px"}}/>
-                                                </MythicStyledTooltip>
-                                            </MythicStyledTableCell>
-                                            <MythicStyledTableCell>{b64DecodeUnicode(trackedData.filemetum.filename_text)}</MythicStyledTableCell>
-                                            <MythicStyledTableCell style={{width: "3rem"}}>
-                                                <PayloadsTableRowBuildStatus {...trackedData} />
-                                            </MythicStyledTableCell>
-                                            <MythicStyledTableCell style={{width: "3rem"}}>
-                                                <MythicActionButton iconOnly appearance="raised" colorMode="hover" tone="info" disableFocusRipple={true}
-                                                                    disableRipple={true} size="small" onClick={() => onViewDetailedData(trackedData)}>
-                                                    <InfoIconOutline fontSize="small" />
-                                                </MythicActionButton>
-                                            </MythicStyledTableCell>
-                                        </TableRow>
-                                    ))}
-                                </TableBody>
-                            </Table>
-                        </TableContainer>
-                        <MythicClientSideTablePagination pagination={pagination} />
-                    </>
-                )}
-            </EventingDetailSection>
-        </>
-    )
-}
-function EventDetailsTaskTable({tasks}){
-    const taskRows = tasks || [];
-    const taskCount = taskRows.length;
-    const pagination = useMythicClientPagination({items: taskRows});
-    return (
-        <EventingDetailSection collapsible title="Tasks issued" count={taskCount}>
-            {taskCount === 0 ? (
-                <EventingSectionEmpty
-                    title="No tasks issued"
-                    description="This workflow has not issued any tasks."
-                />
-            ) : (
-                <>
-                    <TableContainer className="mythic-eventing-detail-table-wrap mythic-fixed-row-table-wrap overflow-auto">
-                        <Table style={{height: "auto"}}>
-                            <TableHead>
-                                <TableRow>
-                                    <MythicStyledTableCell style={{width: "4rem"}}>Type</MythicStyledTableCell>
-                                    <MythicStyledTableCell>Callback</MythicStyledTableCell>
-                                    <MythicStyledTableCell>Task</MythicStyledTableCell>
-                                    <MythicStyledTableCell>Command</MythicStyledTableCell>
-                                    <MythicStyledTableCell>Operator</MythicStyledTableCell>
-                                </TableRow>
-                            </TableHead>
-                            <TableBody>
-                                {pagination.pageData.map(trackedData => (
-                                    <TableRow key={"tasks" + trackedData.id} hover>
-                                        <MythicStyledTableCell style={{width: "4rem"}}>
-                                            {trackedData.callback?.payload?.payloadtype?.name &&
-                                                <MythicAgentSVGIcon payload_type={trackedData.callback.payload.payloadtype.name}
-                                                                    style={{height: "40px"}} />
-                                            }
-                                        </MythicStyledTableCell>
-                                        <MythicStyledTableCell>
-                                            <Link className="mythic-eventing-resource-link" color="textPrimary" underline="always" target="_blank"
-                                                  href={"/new/callbacks/" + trackedData.callback.display_id}>{trackedData.callback.display_id}</Link>
-                                        </MythicStyledTableCell>
-                                        <MythicStyledTableCell>
-                                            <Link className="mythic-eventing-resource-link" color={"textPrimary"} underline={"always"} target={"_blank"}
-                                                  href={"/new/task/" + trackedData.display_id}>{trackedData.display_id}</Link>
-                                        </MythicStyledTableCell>
-                                        <MythicStyledTableCell>
-                                            <span className="mythic-eventing-resource-command font-850 text-primary">{trackedData.command_name}</span> {trackedData.display_params}
-                                        </MythicStyledTableCell>
-                                        <MythicStyledTableCell>
-                                            {trackedData.operator.username}
-                                        </MythicStyledTableCell>
-                                    </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </TableContainer>
-                    <MythicClientSideTablePagination pagination={pagination} />
-                </>
-            )}
-        </EventingDetailSection>
-    )
-}
-function EventDetailsFilesTable({files}){
-    const fileRows = files || [];
-    const fileCount = fileRows.length;
-    const pagination = useMythicClientPagination({items: fileRows});
-    const [downloadBulk] = useMutation(downloadBulkQuery, {
-        onCompleted: (data) => {
-            snackActions.dismiss();
-            if(data.downloadBulk.status === "success"){
-                snackActions.success(<SnackMessage
-                    file_id={data.downloadBulk.file_id}
-                />, {toastId: data.downloadBulk.file_id, autoClose: false, closeOnClick: false});
-            }else{
-                snackActions.error(data.downloadBulk.error);
-            }
-        },
-        onError: (data) => {
-            console.log(data);
-            snackActions.error("Failed to zip up files");
-        }
-    });
-    const onDownloadBulkPayloads = () => {
-        snackActions.info("Zipping up files...");
-        let fileIds = [];
-        for(let i = 0; i < fileRows.length; i++){
-            if( !fileRows[i].deleted){
-                fileIds.push(fileRows[i].agent_file_id);
-            }
-        }
-        downloadBulk({variables:{files: fileIds}})
-    }
-    return (
-        <EventingDetailSection
-            collapsible
-            title="Files tracked"
-            count={fileCount}
-            actions={
-                fileCount > 0 &&
-                <MythicActionButton compact tone="info" size="small" onClick={onDownloadBulkPayloads}
-                                    variant="outlined" startIcon={<ArchiveIcon fontSize="small" />}
-                >
-                    Zip and download
-                </MythicActionButton>
-            }
-        >
-            {fileCount === 0 ? (
-                <EventingSectionEmpty
-                    title="No files tracked"
-                    description="This workflow has not tracked any files."
-                />
-            ) : (
-                <>
-                    <TableContainer className="mythic-eventing-detail-table-wrap mythic-fixed-row-table-wrap overflow-auto">
-                        <Table style={{height: "auto"}}>
-                            <TableHead>
-                                <TableRow>
-                                    <MythicStyledTableCell>File name</MythicStyledTableCell>
-                                    <MythicStyledTableCell>Comment</MythicStyledTableCell>
-                                    <MythicStyledTableCell>Size</MythicStyledTableCell>
-                                </TableRow>
-                            </TableHead>
-                            <TableBody>
-                                {pagination.pageData.map(trackedData => (
-                                    <TableRow key={"filemeta" + trackedData.id} hover>
-                                        <MythicStyledTableCell>
-                                            {trackedData.deleted ? (
-                                                <Typography variant="body2" style={{wordBreak: "break-all"}}>
-                                                    {b64DecodeUnicode(trackedData.full_remote_path_text) === "" ?
-                                                        b64DecodeUnicode(trackedData.filename_text) :
-                                                        b64DecodeUnicode(trackedData.full_remote_path_text)}
-                                                </Typography>
-                                            ) : (
-                                                <FileDownloadLinkWithAuth className="mythic-eventing-resource-link" color="textPrimary" underline="always" href={"/direct/download/" + trackedData.agent_file_id}>
-                                                    {b64DecodeUnicode(trackedData.full_remote_path_text) === "" ?
-                                                        b64DecodeUnicode(trackedData.filename_text) :
-                                                        b64DecodeUnicode(trackedData.full_remote_path_text)}
-                                                </FileDownloadLinkWithAuth>
-                                            )
-                                            }
-                                        </MythicStyledTableCell>
-                                        <MythicStyledTableCell>
-                                            {trackedData.comment}
-                                        </MythicStyledTableCell>
-                                        <MythicStyledTableCell>
-                                            {getStringSize({cellData: {"plaintext": trackedData.size}})}
-                                        </MythicStyledTableCell>
-                                    </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </TableContainer>
-                    <MythicClientSideTablePagination pagination={pagination} />
-                </>
-            )}
-        </EventingDetailSection>
     )
 }

@@ -207,7 +207,7 @@ const APITokenValueDialog = ({tokenValue, onClose}) => {
                 <MythicDialogButton intent="info" onClick={onCopyTokenValue} startIcon={<ContentCopyIcon />}>
                     Copy
                 </MythicDialogButton>
-                <MythicDialogButton intent="primary" onClick={onClose}>
+                <MythicDialogButton intent="warning" onClick={onClose}>
                     I Copied It
                 </MythicDialogButton>
             </MythicDialogFooter>

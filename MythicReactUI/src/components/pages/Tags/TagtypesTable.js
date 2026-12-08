@@ -15,9 +15,10 @@ import FileDownloadIcon from '@mui/icons-material/FileDownload';
 import AddCircleIcon from '@mui/icons-material/AddCircle';
 import {downloadFileFromMemory} from '../../utilities/Clipboard';
 import {useMythicLazyQuery} from "../../utilities/useMythicLazyQuery";
-import {MythicPageHeader, MythicPageHeaderChip} from "../../MythicComponents/MythicPageHeader";
+import {MythicPageHeader} from "../../MythicComponents/MythicPageHeader";
 import {MythicToolbarButton} from "../../MythicComponents/MythicTableToolbar";
 import {MythicTableEmptyState} from "../../MythicComponents/MythicStateDisplay";
+import {MythicStatusChip} from "../../MythicComponents/MythicStatusChip";
 
 const importTagtypesMutation = gql`
  mutation importMultipleTagtypes($tagtypes: String!) {
@@ -90,8 +91,8 @@ export function TagtypesTable({tagtypes, onDeleteTagtype, onNewTag, onUpdateTagt
                 subtitle={"Create reusable tag types, import shared sets, and export operation taxonomy."}
                 meta={
                     <>
-                        <MythicPageHeaderChip label={tagTypeCountLabel} />
-                        <MythicPageHeaderChip label={tagInstanceCountLabel} />
+                        <MythicStatusChip label={tagTypeCountLabel} />
+                        <MythicStatusChip label={tagInstanceCountLabel} />
                     </>
                 }
                 actions={

@@ -54,7 +54,7 @@ import {TaskDisplayInteractiveSearch} from "../Search/SearchTabInteractiveTasks"
 import {TaskDisplay} from "../Callbacks/TaskDisplay";
 import MythicTextField from "../../MythicComponents/MythicTextField";
 import {ImageWithAuth} from "../../utilities/ImageWithAuth";
-import {MythicPageHeader, MythicPageHeaderChip} from "../../MythicComponents/MythicPageHeader";
+import {MythicPageHeader} from "../../MythicComponents/MythicPageHeader";
 import {MythicStatusChip} from "../../MythicComponents/MythicStatusChip";
 import {MythicLoadingState} from "../../MythicComponents/MythicStateDisplay";
 import TuneIcon from '@mui/icons-material/Tune';
@@ -2132,8 +2132,8 @@ export function CallbacksCard({me}) {
                 subtitle={me.user.current_operation_id === 0 ? "No operation selected" : `${me.user.current_operation}'s Dashboard`}
                 meta={
                     <>
-                        <MythicPageHeaderChip label={`${dashboard} perspective`} />
-                        {editing && <MythicPageHeaderChip label="Editing layout" />}
+                        <MythicStatusChip label={`${dashboard} perspective`} />
+                        {editing && <MythicStatusChip label="Editing layout" />}
                     </>
                 }
                 actions={

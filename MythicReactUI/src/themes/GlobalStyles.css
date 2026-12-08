@@ -782,9 +782,6 @@ html, #root {
     color: var(--mythic-color-info-base);
     font-size: 0.875rem;
 }
-.mythic-horizontal-split > .gutter.gutter-horizontal {
-    flex: 0 0 8px;
-}
 .mythic-tasking-command-input .MuiOutlinedInput-root:hover,
 .mythic-tasking-parameter-preview-empty-state,
 .mythic-reorder-row-disabled,
@@ -3938,27 +3935,6 @@ html, #root {
     content: "";
     position: absolute;
 }
-.mythic-chat-layout > .gutter.gutter-horizontal:hover::after, .mythic-chat-channel-split > .gutter.gutter-vertical:hover::after {
-    background-color: var(--mythic-color-page-header-text-base);
-}
-.mythic-chat-channel-split > .gutter.gutter-vertical {
-    background-color: transparent;
-    background-image: none;
-    cursor: row-resize;
-    margin-left: 0.5rem;
-    margin-right: 0.5rem;
-    position: relative;
-}
-.mythic-chat-channel-split > .gutter.gutter-vertical::after {
-    background-color: var(--mythic-color-page-header-text-level-1);
-    border-radius: 999px;
-    content: "";
-    height: 3px;
-    left: 0;
-    position: absolute;
-    right: 0;
-    top: 1px;
-}
 .mythic-chat-delegation-split > :not(.gutter) {
     min-width: 0;
     overflow: hidden;
@@ -4366,7 +4342,7 @@ html, #root {
 }
 .mythic-chat-inline-event-actions {
     flex-wrap: wrap;
-    justify-content: flex-start;
+    justify-content: flex-end;
     width: 100%;
 }
 .mythic-chat-inline-event-main {
@@ -4495,6 +4471,11 @@ html, #root {
     background-color: var(--mythic-tone-level-1);
     border: 1px solid var(--mythic-tone-level-2);
     color: var(--mythic-tone-base);
+}
+.mythic-chip-hover-only:not(:hover) {
+    --mythic-tone-base: var(--mythic-color-secondary-base);
+    --mythic-tone-level-1: transparent;
+    --mythic-tone-level-2: var(--mythic-color-border-base);
 }
 .mythic-chip {
     --mythic-chip-border-radius: 999px;

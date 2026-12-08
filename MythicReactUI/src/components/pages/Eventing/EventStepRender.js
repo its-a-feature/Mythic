@@ -34,8 +34,7 @@ import { MythicTimestamp } from "../../MythicComponents/MythicTimestamp";
 import {MeContext} from "../../App";
 import {
     EventGroupInstanceDetailDialog,
-    EventStepDetailDialog,
-    EventStepInstanceDetailDialog
+    EventStepDetailDialog
 } from "./EventGroupInstanceDetailDialog";
 
 
@@ -1022,10 +1021,8 @@ function EventStepInstanceRender({selectedEventGroupInstance}) {
     const [steps, setSteps] = React.useState([]);
     const [nodes, setNodes] = React.useState([]);
     const [edges, setEdges] = React.useState([]);
-    const currentEventStepInstance = React.useRef(0);
     const selectedUserInteractionStep = React.useRef(null);
-    const [openEventStepInstanceDetails, setOpenEventStepInstanceDetails] = React.useState(false);
-    const [openEventGroupInstanceDetails, setOpenEventGroupInstanceDetails] = React.useState(false);
+    const [inspector, setInspector] = React.useState(null);
     const [openUserInteractionDialog, setOpenUserInteractionDialog] = React.useState(false);
     const [graphData, setGraphData] = React.useState({nodes: [], edges: [], groups: []});
     const {fitView} = useReactFlow()
@@ -1096,14 +1093,13 @@ function EventStepInstanceRender({selectedEventGroupInstance}) {
         {
             title: 'View Details',
             onClick: function(node) {
-                currentEventStepInstance.current = node.id;
-                setOpenEventStepInstanceDetails(true);
+                setInspector({stepId: node.id});
             }
         },
         {
             title: "View Details From All Steps",
-            onClick: function(node) {
-                setOpenEventGroupInstanceDetails(true);
+            onClick: function() {
+                setInspector({stepId: null});
             }
         },
         {
@@ -1312,17 +1308,6 @@ function EventStepInstanceRender({selectedEventGroupInstance}) {
                 </div>,
                 document.body
             )}
-            {openEventStepInstanceDetails &&
-                <MythicDialog fullWidth={true} maxWidth="xl" open={openEventStepInstanceDetails}
-                              onClose={() => {
-                                  setOpenEventStepInstanceDetails(false);
-                              }}
-                              innerDialog={
-                                  <EventStepInstanceDetailDialog onClose={() => { setOpenEventStepInstanceDetails(false); }}
-                                                                 selectedEventStepInstance={currentEventStepInstance.current}
-                                  />}
-                />
-            }
             {openUserInteractionDialog &&
                 <MythicDialog fullWidth={true} maxWidth="md" open={openUserInteractionDialog}
                               onClose={() => {
@@ -1337,17 +1322,11 @@ function EventStepInstanceRender({selectedEventGroupInstance}) {
                                   />}
                 />
             }
-            {openEventGroupInstanceDetails &&
-                <MythicDialog fullWidth={true} maxWidth="xl" open={openEventGroupInstanceDetails}
-                              onClose={() => {
-                                  setOpenEventGroupInstanceDetails(false);
-                              }}
-                              innerDialog={
-                                  <EventGroupInstanceDetailDialog onClose={() => { setOpenEventGroupInstanceDetails(false); }}
-                                                                 selectedEventGroupInstance={selectedEventGroupInstance}
-                                  />}
-                />
-            }
+            {inspector && (
+                <MythicDialog fullWidth maxWidth="xl" open onClose={() => setInspector(null)}
+                    innerDialog={<EventGroupInstanceDetailDialog onClose={() => setInspector(null)}
+                        selectedEventGroupInstance={selectedEventGroupInstance} initialStepId={inspector.stepId} />} />
+            )}
         </div>
     )
 }
