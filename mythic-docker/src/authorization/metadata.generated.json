@@ -6798,55 +6798,55 @@
     },
     "eventingStepUserInteractionSubmit": {
       "permissions": [
-        "eventing.write"
+        "eventing.interact"
       ],
       "handler": "/eventing_step_user_interaction_submit_webhook"
     },
     "eventingTestFile": {
       "permissions": [
-        "eventing.read"
+        "eventing.write"
       ],
       "handler": "/eventing_test_file_webhook"
     },
     "eventingTriggerCancel": {
       "permissions": [
-        "eventing.write"
+        "eventing.execute"
       ],
       "handler": "/eventing_trigger_cancel_webhook"
     },
     "eventingTriggerKeyword": {
       "permissions": [
-        "eventing.write"
+        "eventing.execute"
       ],
       "handler": "/eventing_trigger_keyword_webhook"
     },
     "eventingTriggerManual": {
       "permissions": [
-        "eventing.write"
+        "eventing.execute"
       ],
       "handler": "/eventing_trigger_manual_webhook"
     },
     "eventingTriggerManualBulk": {
       "permissions": [
-        "eventing.write"
+        "eventing.execute"
       ],
       "handler": "/eventing_trigger_manual_bulk_webhook"
     },
     "eventingTriggerRetry": {
       "permissions": [
-        "eventing.write"
+        "eventing.execute"
       ],
       "handler": "/eventing_trigger_retry_webhook"
     },
     "eventingTriggerRetryFromStep": {
       "permissions": [
-        "eventing.write"
+        "eventing.execute"
       ],
       "handler": "/eventing_trigger_retry_from_step_webhook"
     },
     "eventingTriggerRunAgain": {
       "permissions": [
-        "eventing.write"
+        "eventing.execute"
       ],
       "handler": "/eventing_trigger_runagain_webhook"
     },

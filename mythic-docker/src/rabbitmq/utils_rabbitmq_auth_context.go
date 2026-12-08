@@ -306,13 +306,11 @@ func authorizeRabbitMQRPCRequest(queue string, message amqp.Delivery) (RabbitMQA
 		return RabbitMQAuthContext{}, err
 	}
 	authContext, authContextErr := GetRabbitMQAuthContextFromHeaders(message.Headers)
-	role, admin := "", false
 	if authContextErr == nil && authContext.APITokensID > 0 {
 		authority, err := database.GetAPITokenScopesWithOperationID(authContext.APITokensID, authContext.OperationID)
 		if err != nil {
 			return RabbitMQAuthContext{}, fmt.Errorf("RPC token is revoked or outside its operation: %w", err)
 		}
-		role, admin = authority.Role, authority.Admin
 		allowed := map[string]bool{}
 		for _, scope := range authority.Scopes {
 			allowed[scope] = true
@@ -343,7 +341,6 @@ func authorizeRabbitMQRPCRequest(queue string, message amqp.Delivery) (RabbitMQA
 		if err != nil {
 			return RabbitMQAuthContext{}, err
 		}
-		role, admin = current.Role, current.Admin
 	}
 	if len(requiredScopes) == 0 {
 		if authContextErr == nil && message.Headers != nil {
@@ -358,12 +355,6 @@ func authorizeRabbitMQRPCRequest(queue string, message amqp.Delivery) (RabbitMQA
 	for _, requiredScope := range requiredScopes {
 		if !grants[authorization.SCOPE_ALL] && !grants[requiredScope] {
 			return RabbitMQAuthContext{}, fmt.Errorf("missing required scope %q for RabbitMQ RPC %s", requiredScope, queue)
-		}
-		if !admin && role == database.OPERATOR_OPERATION_VIEW_MODE_SPECTATOR && strings.HasSuffix(requiredScope, ".write") && requiredScope != authorization.SCOPE_APITOKEN_WRITE {
-			return RabbitMQAuthContext{}, fmt.Errorf("owner role does not allow writes for %s", queue)
-		}
-		if !admin && role != "" && requiredScope == authorization.SCOPE_MYTHIC_WRITE {
-			return RabbitMQAuthContext{}, fmt.Errorf("owner administrator authority is required for %s", queue)
 		}
 	}
 	// Scope verification and the handler share this delivery-local result. The

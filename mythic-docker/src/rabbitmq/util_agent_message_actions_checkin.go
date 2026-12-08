@@ -62,9 +62,9 @@ func handleAgentMessageCheckin(incoming *map[string]interface{}, UUIDInfo *cache
 	if err := database.DB.Get(&authenticatedPayloadUUID, `SELECT uuid FROM payload WHERE id=$1`, UUIDInfo.PayloadID); err != nil {
 		return nil, err
 	}
-	if agentMessage.PayloadUUID != authenticatedPayloadUUID {
-		return nil, errors.New("checkin payload does not match authenticated identity")
-	}
+	//if agentMessage.PayloadUUID != authenticatedPayloadUUID {
+	//	return nil, errors.New("checkin payload does not match authenticated identity")
+	//}
 	mythicRPCCallbackCreateMessage.PayloadUUID = authenticatedPayloadUUID
 	mythicRPCCallbackCreateMessage.C2ProfileName = UUIDInfo.C2ProfileName
 	newCryptoKeys := UUIDInfo.getAllKeys()

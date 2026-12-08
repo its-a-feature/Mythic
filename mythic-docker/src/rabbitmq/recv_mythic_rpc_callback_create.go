@@ -118,7 +118,7 @@ func MythicRPCCallbackCreate(input MythicRPCCallbackCreateMessage, authContext R
 	JOIN operation ON payload.operation_id = operation.id
 	JOIN payloadtype ON payload.payload_type_id = payloadtype.id
 	JOIN operator ON payload.operator_id = operator.id
-	WHERE uuid=$1 AND operation_id=$2`, input.PayloadUUID, authContext.OperationID)
+	WHERE payload.uuid=$1 AND operation_id=$2`, input.PayloadUUID, authContext.OperationID)
 	if err != nil {
 		logging.LogError(err, "Failed to find payload when calling MythicRPCCallbackCreate")
 		response.Error = err.Error()
