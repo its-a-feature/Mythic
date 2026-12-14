@@ -16,6 +16,7 @@ import {useTheme} from '@mui/material/styles';
 import { snackActions } from '../../utilities/Snackbar';
 import {getDefaultValueForType, getDefaultChoices} from '../CreatePayload/Step2SelectPayloadType';
 import {UploadTaskFile} from "../../MythicComponents/MythicFileUpload";
+import {isPickedFile} from "../../utilities/FileHelpers";
 import IosShareIcon from '@mui/icons-material/IosShare';
 import SystemUpdateAltIcon from '@mui/icons-material/SystemUpdateAlt';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -254,6 +255,10 @@ export function C2ProfileSavedInstancesDialog(props) {
             } else if (param.parameter_type === "File") {
                 if(typeof param.value === "string"){
                     instanceParam = {...instanceParam, [param.name]: param.value};
+                } else if (!isPickedFile(param.value)) {
+                    // untouched optional File parameter — submit the empty
+                    // default instead of uploading an empty entry
+                    instanceParam = {...instanceParam, [param.name]: ""};
                 } else {
                     const newUUID = await UploadTaskFile(param.value, "Uploaded as c2 parameter for saved C2 Parameter Instance '" + instanceName + "'");
                     if (newUUID) {
@@ -270,6 +275,8 @@ export function C2ProfileSavedInstancesDialog(props) {
                 for(let j = 0; j < param.value.length; j++){
                     if (typeof param.value[j] === "string") {
                         fileMultipleValues.push(param.value[j]);
+                    } else if (!isPickedFile(param.value[j])) {
+                        continue;
                     } else {
                         const newUUID = await UploadTaskFile(param.value[j], "Uploaded as c2 parameter for saved C2 Parameter Instance '" + instanceName + "'");
                         if (newUUID) {

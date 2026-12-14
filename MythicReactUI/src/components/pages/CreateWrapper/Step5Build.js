@@ -6,6 +6,7 @@ import {PayloadSubscriptionNotification} from '../CreatePayload/PayloadSubscript
 import MythicTextField from '../../MythicComponents/MythicTextField';
 import {snackActions} from '../../utilities/Snackbar';
 import {UploadTaskFile} from "../../MythicComponents/MythicFileUpload";
+import {isPickedFile} from "../../utilities/FileHelpers";
 import {getSkewedNow} from "../../utilities/Time";
 import {MythicAgentSVGIcon} from "../../MythicComponents/MythicAgentSVGIcon";
 import {MythicStyledTooltip} from "../../MythicComponents/MythicStyledTooltip";
@@ -105,6 +106,10 @@ export function Step5Build(props){
                     buildParameters.push({name: param.name, value: param.value});
                 } else if(param.value.legacy){
                     buildParameters.push({name: param.name, value: param.value.name});
+                } else if (!isPickedFile(param.value)) {
+                    // untouched optional File parameter — submit the empty
+                    // default instead of uploading an empty entry
+                    buildParameters.push({name: param.name, value: ""});
                 } else {
                     const newUUID = await UploadTaskFile(param.value, "Uploaded as build parameter for " + filename);
                     if (newUUID) {
@@ -123,6 +128,8 @@ export function Step5Build(props){
                         fileMultipleValues.push(param.value[j]);
                     }else if(param.value[j].legacy){
                         fileMultipleValues.push(param.value[j].name);
+                    } else if (!isPickedFile(param.value[j])) {
+                        continue;
                     } else {
                         const newUUID = await UploadTaskFile(param.value[j], "Uploaded as build parameter for " + filename);
                         if (newUUID) {
