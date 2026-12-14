@@ -17,6 +17,7 @@ import TextField from '@mui/material/TextField';
 import MenuItem from '@mui/material/MenuItem';
 import Input from '@mui/material/Input';
 import {UploadTaskFile} from '../../MythicComponents/MythicFileUpload';
+import {isPickedFile} from "../../utilities/FileHelpers";
 import {Backdrop, CircularProgress} from '@mui/material';
 import Divider from '@mui/material/Divider';
 import {b64DecodeUnicode} from './ResponseDisplay';
@@ -863,15 +864,21 @@ export function TaskParametersDialog(props) {
                     collapsedParameters[param.name] = param.value;
                     break
                 case "File":
-                    const newUUID = await UploadTaskFile(param.value, "Uploaded as part of tasking");
-                    if(newUUID){
-                        if(newUUID !== "Missing file in form"){
-                            newFileUUIDs.push(newUUID);
-                            collapsedParameters[param.name] = newUUID;
+                    if (isPickedFile(param.value)) {
+                        const newUUID = await UploadTaskFile(param.value, "Uploaded as part of tasking");
+                        if(newUUID){
+                            if(newUUID !== "Missing file in form"){
+                                newFileUUIDs.push(newUUID);
+                                collapsedParameters[param.name] = newUUID;
+                            }
+                        }else{
+                            return;
                         }
-                    }else{
-                        return;
+                    } else if (typeof param.value === "string" && param.value !== "") {
+                        // already-uploaded file reference — use it as-is
+                        collapsedParameters[param.name] = param.value;
                     }
+                    // else: untouched optional File parameter — submit without it
                     break;
                 case "FileMultiple":
                     let fileIDs = [];
@@ -879,6 +886,10 @@ export function TaskParametersDialog(props) {
                         if(typeof param.value[i] === "string"){
                             fileIDs.push(param.value[i]);
                             continue
+                        }
+                        if(!isPickedFile(param.value[i])){
+                            // untouched optional FileMultiple entry — skip it
+                            continue;
                         }
                         const newUUID = await UploadTaskFile(param.value[i], "Uploaded as part of tasking");
                         if(newUUID){
