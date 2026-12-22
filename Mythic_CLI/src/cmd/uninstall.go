@@ -7,7 +7,7 @@ import (
 
 // installCmd represents the config command
 var uninstallCmd = &cobra.Command{
-	Use:   "uninstall [container name]",
+	Use:   "uninstall [container names]",
 	Short: "uninstall services locally and remove them from disk",
 	Long:  `Run this command to uninstall a local Mythic service and remove its contents from disk`,
 	Run:   uninstall,

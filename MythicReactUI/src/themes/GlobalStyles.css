@@ -3981,7 +3981,6 @@ html, #root {
     padding-top: 0.25rem;
 }
 .mythic-chat-metadata-preview {
-
     padding: 0.375rem 0.5rem;
 }
 .mythic-chat-channel-section {
@@ -4006,15 +4005,6 @@ html, #root {
 .mythic-chat-channel-row:hover {
     background-color: var(--mythic-color-surface-hover) !important;
     border-color: var(--mythic-color-border-subtle) !important;
-}
-.mythic-chat-channel-icon-image {
-    display: block;
-    height: 30px;
-    object-fit: contain;
-    width: 30px;
-}
-.mythic-chat-channel-meta {
-    opacity: 0.72;
 }
 .mythic-chat-metadata-wizard-top-grid {
     grid-template-columns: minmax(190px, 0.35fr) minmax(170px, 0.25fr) minmax(0, 1fr);
@@ -4064,9 +4054,6 @@ html, #root {
     height: 32px;
     object-fit: contain;
     width: 32px;
-}
-.mythic-chat-conversation-subtitle {
-    opacity: 0.82;
 }
 .mythic-chat-messages {
     container-type: inline-size;
@@ -5188,4 +5175,7 @@ html, #root {
 .py-12 {
     padding-bottom: 1.5rem;
     padding-top: 1.5rem;
+}
+.opacity-80 {
+    opacity: .80;
 }

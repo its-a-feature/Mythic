@@ -816,63 +816,6 @@ func (r *rabbitMQConnection) CheckConsumerExists(exchange string, queue string, 
 		return true, nil
 	}
 }
-func (r *rabbitMQConnection) GetNumberOfConsumersDirectChannels(exchange string, kind string, queue string) (uint, error) {
-	//logging.LogDebug("checking queue existence", "queue", queue)
-	conn, err := r.GetConnection()
-	if err != nil {
-		return 0, err
-	}
-	ch, err := conn.Channel()
-	if err != nil {
-		logging.LogError(err, "Failed to open rabbitmq channel")
-		return 0, err
-	}
-	defer ch.Close()
-	err = ch.Confirm(false)
-	if err != nil {
-		logging.LogError(err, "Channel could not be put into confirm mode")
-		return 0, err
-	}
-	err = ch.ExchangeDeclare(
-		exchange, // exchange name
-		kind,     // type of exchange, ex: topic, fanout, direct, etc
-		true,     // durable
-		true,     // auto-deleted
-		false,    // internal
-		false,    // no-wait
-		nil,      // arguments
-	)
-	if err != nil {
-		logging.LogError(err, "Failed to declare exchange", "exchange", MYTHIC_TOPIC_EXCHANGE, "exchange_type", "topic", "retry_wait_time", RETRY_CONNECT_DELAY)
-		return 0, err
-
-	}
-	q, err := ch.QueueDeclare(
-		queue, // name, queue
-		false, // durable
-		true,  // delete when unused
-		false, // exclusive
-		false, // no-wait
-		nil,   // arguments
-	)
-	if err != nil {
-		logging.LogError(err, "Unknown error (not 404 or 405) when checking for container existence")
-		return 0, err
-	}
-	err = ch.QueueBind(
-		q.Name,   // queue name
-		queue,    // routing key
-		exchange, // exchange name
-		false,    // nowait
-		nil,      // arguments
-	)
-	if err != nil {
-		logging.LogError(err, "Failed to bind to queue to receive messages", "retry_wait_time", RETRY_CONNECT_DELAY)
-		return 0, err
-	}
-	return uint(q.Consumers), nil
-
-}
 func (r *rabbitMQConnection) ReceiveFromMythicDirectTopicExchange(exchange string, queue string, routingKey string, handler QueueHandler, exclusiveQueue bool) {
 	// exchange is a direct exchange
 	// queue is where the messages get sent to (local name)
@@ -948,14 +891,6 @@ func (r *rabbitMQConnection) ReceiveFromMythicDirectTopicExchange(exchange strin
 		}
 
 	}
-}
-func (r *rabbitMQConnection) CheckPayloadTypeContainerExists(name string) (bool, error) {
-	exclusiveQueue := true
-	return r.CheckConsumerExists(MYTHIC_EXCHANGE, GetPtBuildRoutingKey(name), !exclusiveQueue)
-}
-func (r *rabbitMQConnection) CheckC2ProfileContainerExists(name string) (bool, error) {
-	exclusiveQueue := true
-	return r.CheckConsumerExists(MYTHIC_EXCHANGE, GetC2RPCStartServerRoutingKey(name), exclusiveQueue)
 }
 func getMeaningfulRabbitmqError(ret amqp.Return) string {
 	switch ret.ReplyCode {

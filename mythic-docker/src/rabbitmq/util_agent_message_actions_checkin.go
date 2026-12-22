@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/its-a-feature/Mythic/database"
 	"github.com/its-a-feature/Mythic/logging"
 	"github.com/mitchellh/mapstructure"
 )
@@ -57,15 +56,8 @@ func handleAgentMessageCheckin(incoming *map[string]interface{}, UUIDInfo *cache
 		logging.LogError(err, "Failed to decode agent message into MythicRPCCallbackCreateMessage")
 		return nil, errors.New(fmt.Sprintf("Failed to decode agent message into MythicRPCCallbackCreateMessage struct: %s", err.Error()))
 	}
-	// Bind enrollment to the payload authenticated by the outer identity.
-	var authenticatedPayloadUUID string
-	if err := database.DB.Get(&authenticatedPayloadUUID, `SELECT uuid FROM payload WHERE id=$1`, UUIDInfo.PayloadID); err != nil {
-		return nil, err
-	}
-	//if agentMessage.PayloadUUID != authenticatedPayloadUUID {
-	//	return nil, errors.New("checkin payload does not match authenticated identity")
-	//}
-	mythicRPCCallbackCreateMessage.PayloadUUID = authenticatedPayloadUUID
+	// just use the already tracked payload UUID associated with the incoming message
+	mythicRPCCallbackCreateMessage.PayloadUUID = UUIDInfo.PayloadUUID
 	mythicRPCCallbackCreateMessage.C2ProfileName = UUIDInfo.C2ProfileName
 	newCryptoKeys := UUIDInfo.getAllKeys()
 	if len(newCryptoKeys) > 0 {

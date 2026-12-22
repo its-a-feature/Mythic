@@ -449,36 +449,13 @@ func (d *DockerComposeManager) RemoveServices(services []string, keepVolume bool
 
 // StartServices kicks off docker/docker-compose for the specified services
 func (d *DockerComposeManager) StartServices(services []string, rebuildOnStart bool) error {
-
 	if rebuildOnStart {
-		err := d.runDockerCompose(append([]string{"up", "--build", "-d"}, services...))
-		if err != nil {
-			return err
-		}
-	} else {
-		var needToBuild []string
-		var alreadyBuilt []string
-		for _, val := range services {
-			if !d.DoesImageExist(val) {
-				needToBuild = append(needToBuild, val)
-			} else {
-				alreadyBuilt = append(alreadyBuilt, val)
-			}
-		}
-		if len(needToBuild) > 0 {
-			if err := d.runDockerCompose(append([]string{"up", "--build", "-d"}, needToBuild...)); err != nil {
-				return err
-			}
-		}
-		if len(alreadyBuilt) > 0 {
-			if err := d.runDockerCompose(append([]string{"up", "-d"}, alreadyBuilt...)); err != nil {
-				return err
-			}
-		}
+		return d.runDockerCompose(append([]string{"up", "--build", "-d"}, services...))
 	}
-
-	return nil
-
+	if len(services) == 0 {
+		return nil
+	}
+	return d.runDockerCompose(append([]string{"up", "-d"}, services...))
 }
 
 // BuildServices rebuilds services images and creates containers based on those images
@@ -489,11 +466,26 @@ func (d *DockerComposeManager) BuildServices(services []string, keepVolume bool)
 	localServices := append([]string{}, services...)
 	mythicEnv := config.GetMythicEnv()
 	if slices.Contains(services, "mythic_server") && mythicEnv.GetBool("mythic_server_use_build_context") {
-		err := RunCommand("make", []string{"build_authorization"})
-		if err != nil {
-			log.Fatalf("Failed to run 'make build_authorization': %v", err)
+		root := d.getCwdFromExe()
+		commandArgs := []string{
+			"run", "--rm", "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
+			"-e", "GOCACHE=/tmp/go-build", "-e", "GOMODCACHE=/tmp/go-mod",
+			"-v", filepath.Join(root, "mythic-docker", "src") + ":/work/mythic-docker/src",
 		}
-		if !slices.Contains(localServices, "mythic_graphql") && slices.Contains([]string{"127.0.0.1", "mythic_graphql"}, mythicEnv.GetString("hasura_host")) {
+		if !slices.Contains(localServices, "mythic_graphql") && d.IsServiceInternal("mythic_graphql") {
+			commandArgs = append(commandArgs,
+				"-v", filepath.Join(root, "hasura-docker", "metadata")+":/work/hasura-docker/metadata",
+			)
+		}
+		commandArgs = append(commandArgs,
+			"-w", "/work/mythic-docker/src",
+			"golang:1.27", "go", "run", "-tags=nomsgpack", "./cmd/authzgen",
+		)
+		err := RunCommand("docker", commandArgs)
+		if err != nil {
+			log.Fatalf("Failed to generate authorization in Docker: %v", err)
+		}
+		if !slices.Contains(localServices, "mythic_graphql") && d.IsServiceInternal("mythic_graphql") {
 			localServices = append(localServices, "mythic_graphql")
 		}
 	}
@@ -501,11 +493,7 @@ func (d *DockerComposeManager) BuildServices(services []string, keepVolume bool)
 	if err != nil {
 		return err
 	}
-	err = d.runDockerCompose(append([]string{"build"}, localServices...))
-	if err != nil {
-		return err
-	}
-	err = d.runDockerCompose(append([]string{"up", "-d"}, localServices...))
+	err = d.runDockerCompose(append([]string{"up", "--build", "-d"}, localServices...))
 	return err
 }
 

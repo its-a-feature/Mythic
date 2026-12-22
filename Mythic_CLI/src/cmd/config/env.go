@@ -624,10 +624,16 @@ func SetConfigStrings(key string, value string) {
 		}
 	}
 	if !found {
-		log.Printf("[-] Failed to find any matching keys for %s\n", key)
-		return
+		literalPrefix, wholeThingIsLiteralPrefix := searchRegex.LiteralPrefix()
+		if wholeThingIsLiteralPrefix {
+			mythicEnv.Set(literalPrefix, value)
+			log.Printf("[-] Failed to find any matching keys for %s, setting it explicitly\n", key)
+		} else {
+			log.Printf("[-] Failed to find any matching keys for %s, can't set it explicitly since it's not static\n", key)
+		}
+	} else {
+		log.Println("[+] Configuration successfully updated. Bring containers down and up for changes to take effect.")
 	}
-	log.Println("[+] Configuration successfully updated. Bring containers down and up for changes to take effect.")
 	writeMythicEnvironmentVariables()
 }
 func SetNewConfigStrings(key string, value string) {

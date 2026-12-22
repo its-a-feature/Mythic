@@ -48,17 +48,17 @@ import StopCircleIcon from '@mui/icons-material/StopCircle';
 import UnarchiveIcon from '@mui/icons-material/Unarchive';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
+import TagIcon from '@mui/icons-material/Tag';
 import {MythicDialog} from "../../MythicComponents/MythicDialog";
 import {MythicPageBody} from "../../MythicComponents/MythicPageBody";
 import {MythicPageHeader} from "../../MythicComponents/MythicPageHeader";
 import {MythicChip} from "../../MythicComponents/MythicChip";
 import {MythicStyledTooltip} from "../../MythicComponents/MythicStyledTooltip";
 import {MythicConfirmDialog} from "../../MythicComponents/MythicConfirmDialog";
-import {MythicChatContainerIcon} from "../../MythicComponents/MythicChatContainerIcon";
 import {GetMythicSetting, useSetMythicSetting} from "../../MythicComponents/MythicSavedUserSetting";
 import {MeContext} from "../../App";
 import {snackActions} from "../../utilities/Snackbar";
-import {getSkewedNow} from "../../utilities/Time";
+import {getSkewedNow, toLocalTime} from "../../utilities/Time";
 import {markdownPlugins} from "../../utilities/Markdown";
 import {markdownComponents} from "../../utilities/MarkdownComponents";
 import {SchemaFormRenderer, emptyValueForSchema} from "../CreatePayload/SchemaFormRenderer";
@@ -97,6 +97,7 @@ import {
 } from "./ChatQueries";
 import {getTagReadableTextColor} from "../../MythicComponents/MythicTagChip";
 import {MythicToolbarSelect} from "../../MythicComponents/MythicTableToolbar";
+import {MythicAgentSVGIcon} from "../../MythicComponents/MythicAgentSVGIcon";
 
 const CHAT_MESSAGE_PAGE_SIZE = 50;
 const CHAT_REQUEST_LIMIT = 50;
@@ -155,41 +156,6 @@ const getStoredChatDelegationSplitSizes = () => {
 
 const CHAT_SEARCH_SNIPPET_LENGTH = 260;
 const CHAT_SEARCH_SNIPPET_CONTEXT = 90;
-const timestampHasTimeZone = (timestampText) => /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(timestampText);
-const utcWeekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const utcMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-const padTimePart = (value) => String(value).padStart(2, "0");
-
-const parseChatTimestamp = (timestamp) => {
-    if(!timestamp){ return null; }
-    if(timestamp instanceof Date){
-        return Number.isNaN(timestamp.getTime()) ? null : timestamp;
-    }
-    if(typeof timestamp === "number"){
-        const parsedNumber = new Date(timestamp);
-        return Number.isNaN(parsedNumber.getTime()) ? null : parsedNumber;
-    }
-    const timestampText = String(timestamp).trim();
-    if(timestampText === ""){ return null; }
-    const normalizedTimestamp = timestampHasTimeZone(timestampText) ? timestampText : `${timestampText}Z`;
-    const parsedTimestamp = new Date(normalizedTimestamp);
-    return Number.isNaN(parsedTimestamp.getTime()) ? null : parsedTimestamp;
-};
-
-const formatUTCTimestamp = (date) => (
-    `${utcWeekdays[date.getUTCDay()]} ${utcMonths[date.getUTCMonth()]} ${padTimePart(date.getUTCDate())} ` +
-    `${date.getUTCFullYear()} ${padTimePart(date.getUTCHours())}:${padTimePart(date.getUTCMinutes())}:${padTimePart(date.getUTCSeconds())} UTC`
-);
-
-const formatTimestamp = (timestamp, viewUTCTime) => {
-    const parsedTimestamp = parseChatTimestamp(timestamp);
-    if(!parsedTimestamp){ return ""; }
-    if(viewUTCTime){
-        return formatUTCTimestamp(parsedTimestamp);
-    }
-    return `${parsedTimestamp.toDateString()} ${parsedTimestamp.toLocaleString(["en-us"], {hour12: true, hour: "2-digit", minute: "2-digit"})}`;
-};
 
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -297,7 +263,20 @@ const mergeReadStateRows = (current, incoming) => {
 
 const getChannelReadState = (readState, channelID) => readState[channelID] || {lastReadMessageID: 0, muted: false};
 
-const channelDisplayName = (channel) => `# ${channel?.name || ""}`;
+const channelDisplayName = (channel) => {
+    if(channel.locked){
+        return (
+            <span className={"flex items-center gap-3"}>
+                <LockIcon fontSize={"small"} /> {channel.name}
+            </span>
+        )
+    }
+    return (
+        <span className={"flex items-center gap-3"}>
+            <TagIcon fontSize={"small"} /> {channel.name}
+        </span>
+    )
+};
 
 const parseChatContainerModels = (container) => {
     if(!container || !Array.isArray(container.subscriptions)){
@@ -323,31 +302,6 @@ const parseChatContainerModels = (container) => {
             metadata: model.metadata || model.Metadata || {},
         };
     }).filter((model) => model.name);
-};
-
-const parseJSONLikeObject = (value) => {
-    if(!value){
-        return {};
-    }
-    if(typeof value === "object" && !Array.isArray(value)){
-        return value;
-    }
-    if(typeof value === "string"){
-        try{
-            const parsed = JSON.parse(value);
-            return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-        }catch(error){
-            return {};
-        }
-    }
-    return {};
-};
-
-const getChannelAIMetadata = (channel) => parseJSONLikeObject(channel?.ai_metadata);
-
-const getChannelAIConfig = (channel) => {
-    const metadata = getChannelAIMetadata(channel);
-    return parseJSONLikeObject(metadata.config);
 };
 
 const modelForChannel = (channel, chatContainers) => {
@@ -808,11 +762,7 @@ const AI_CHAT_REQUIRED_TOKEN_SCOPES = ["apitoken.write", "chat-ai.write"];
 
 const tokenHasScope = (token, scope) => {
     const scopes = token?.scopes || [];
-    if(scopes.includes("*") || scopes.includes(scope)){
-        return true;
-    }
-    const resource = scope.split(".")[0];
-    return scopes.includes(`${resource}.*`);
+    return scopes.includes("*") || scopes.includes(scope);
 };
 
 const tokenMeetsAIChatRequirements = (token) => AI_CHAT_REQUIRED_TOKEN_SCOPES.every((scope) => tokenHasScope(token, scope));
@@ -822,7 +772,7 @@ const formatTokenLabel = (token) => {
         return "";
     }
     const status = token.active && !token.deleted ? "" : " inactive";
-    return `${token.name || `Token ${token.id}`} (#${token.id})${status}`;
+    return `${token.name} (#${token.id})${status}`;
 };
 
 const tokenOwnerLabel = (owner) => {
@@ -832,28 +782,31 @@ const tokenOwnerLabel = (owner) => {
     return owner.accountType === "bot" ? `Operation bot (${owner.username})` : `Current user (${owner.username})`;
 };
 
-const applyConfigToMetadata = (metadata, config) => ({
-    ...parseJSONLikeObject(metadata),
-    config,
-});
+const applyConfigToMetadata = (metadata, config) => {
+    const updatedMetadata = metadata ? metadata : {};
+    return {
+        ...updatedMetadata,
+        config
+    }
+};
 
 const getChannelMetadataItems = (channel) => {
-    const metadata = getChannelAIMetadata(channel);
-    const channelMetadata = parseJSONLikeObject(metadata.channel_metadata);
+    const metadata = channel?.ai_metadata || {};
+    const channelMetadata = metadata?.channel_metadata || {};
     return Array.isArray(channelMetadata.items) ? channelMetadata.items : [];
 };
 
 const getChannelMetadataDefaultDisplayString = (channel) => {
-    const metadata = getChannelAIMetadata(channel);
-    const channelMetadata = parseJSONLikeObject(metadata.channel_metadata);
+    const metadata = channel?.ai_metadata || {};
+    const channelMetadata =  metadata?.channel_metadata || {};
     return typeof channelMetadata.default_display === "string" ? channelMetadata.default_display :
         typeof channelMetadata.display === "string" ? channelMetadata.display :
             "";
 };
 
 const getChannelMetadataDisplayString = (channel) => {
-    const metadata = getChannelAIMetadata(channel);
-    const display = parseJSONLikeObject(metadata.channel_metadata_display);
+    const metadata = channel?.ai_metadata || {};
+    const display = metadata?.channel_metadata_display || {};
     return typeof display.display === "string" ? display.display : "";
 };
 
@@ -863,13 +816,14 @@ const getEffectiveChannelMetadataDisplayString = (channel, displayStringOverride
 };
 
 const applyMetadataDisplayToMetadata = (metadata, displayString) => {
-    const nextMetadata = parseJSONLikeObject(metadata);
+    const nextMetadata = metadata ? metadata : {};
     const trimmedDisplay = `${displayString || ""}`.trim();
     if(trimmedDisplay === ""){
         delete nextMetadata.channel_metadata_display;
     } else {
+        const nextMetadataDisplay = nextMetadata?.channel_metadata_display || {};
         nextMetadata.channel_metadata_display = {
-            ...parseJSONLikeObject(nextMetadata.channel_metadata_display),
+            ...nextMetadataDisplay,
             display: trimmedDisplay,
         };
     }
@@ -896,7 +850,7 @@ const getChannelConfigChips = (channel, chatContainers) => {
         return [];
     }
     const model = modelForChannel(channel, chatContainers || []);
-    const config = getChannelAIConfig(channel);
+    const config = channel?.ai_metadata?.config || {};
     return getModelConfigOptions(model)
         .filter(isChipEligibleConfigOption)
         .reduce((chips, option) => {
@@ -1718,10 +1672,11 @@ const ChatAPITokenSelector = ({value, setValue, currentToken, currentUser, opera
     const tokenSelectorDisabled = !selectedOwner;
     return (
         <Box className="flex flex-column gap-4">
-            <Box className="p-5" sx={{border: `1px solid ${alpha("#ffffff", 0.12)}`, borderRadius: 1}}>
+            <Box className="p-5 border-subtle rounded">
                 <Typography variant="subtitle2">AI Chat API Token</Typography>
-                <Typography variant="caption" color="text.secondary" sx={{display: "block", mt: 0.5}}>
-                    AI chat can use a token for your operator account or a bot account assigned to the operation. The token must include apitoken.write to generate scoped Mythic API tokens and chat-ai.write to stream responses back to this channel.
+                <Typography variant="caption" color="text.secondary">
+                    AI chat must use a token for your operator account or a bot account assigned to the operation.
+                    The token must include apitoken.write to generate scoped Mythic API tokens and chat-ai.write to stream responses back to this channel.
                 </Typography>
                 <Box className="flex flex-wrap gap-3" sx={{mt: 1}}>
                     {AI_CHAT_REQUIRED_TOKEN_SCOPES.map((scope) => (
@@ -1729,7 +1684,7 @@ const ChatAPITokenSelector = ({value, setValue, currentToken, currentUser, opera
                     ))}
                 </Box>
             </Box>
-            <Box className="items-stretch gap-4 flex justify-center" sx={{gridTemplateColumns: "minmax(160px, 0.55fr) minmax(220px, 1fr) auto"}}>
+            <Box className="items-stretch gap-4 flex justify-center" >
                 <FormControl size="small" fullWidth required>
                     <InputLabel>Owner</InputLabel>
                     <MythicToolbarSelect
@@ -1975,6 +1930,7 @@ const ChatMetadataWizardDraggableRow = ({row, index, updateRow}) => (
                             fullWidth
                         />
                         <Select
+                            variant={"outlined"}
                             size="small"
                             displayEmpty
                             value={row.formatOverride}
@@ -2174,7 +2130,7 @@ const ChannelButtonComponent = ({channel, selected, unread, muted, chatContainer
     const theme = useTheme();
     const isAI = channel.channel_type === "ai";
     const accentColor = theme.palette.primary.main;
-    const secondary = channel.description || (isAI ? channel.chat_container?.name || channel.chat_model || "" : "");
+    const secondary = channel.description || "";
     const channelListChips = getChannelListChips(channel, chatContainers);
     const channelRowClassName = "mythic-chat-channel-row border-transparent items-center rounded grid";
     const channelRowStyle = selected ? {
@@ -2187,7 +2143,6 @@ const ChannelButtonComponent = ({channel, selected, unread, muted, chatContainer
     ].join(" ");
     const states = [
         channel.archived ? {label: "Archived", tone: "warning"} : null,
-        channel.locked ? {label: "Locked", tone: "warning"} : null,
         isAI && channel.chat_container && !channel.chat_container.container_running ? {label: "Offline", tone: "error"} : null,
     ].filter(Boolean);
     return (
@@ -2201,23 +2156,19 @@ const ChannelButtonComponent = ({channel, selected, unread, muted, chatContainer
                 className={channelButtonClassName}
                 aria-current={selected ? "page" : undefined}
             >
-                <span className="mythic-chat-channel-icon items-center inline-flex justify-center">
-                    {channel.archived ? (
-                        <ArchiveIcon fontSize="small" />
-                    ) : isAI ? (
-                        <MythicChatContainerIcon
-                            altText={channel.chat_container?.name || channelDisplayName(channel)}
-                            containerName={channel.chat_container?.name}
-                            imgClassName="mythic-chat-channel-icon-image"
-                            iconProps={{fontSize: "small"}}
-                        />
+                <span className="items-center inline-flex justify-center">
+                    {isAI ? (
+                            <MythicAgentSVGIcon
+                                payload_type={channel.chat_container?.name}
+                                style={{height: "30px", width: "30px", objectFit: "contain"}}
+                            />
                     ) : (
                         <ForumTwoToneIcon fontSize="small" />
                     )}
                 </span>
                 <span className="mythic-chat-channel-main flex flex-column gap-2 min-w-0">
                     <span className="mythic-chat-channel-name font-650 truncate whitespace-nowrap">{channelDisplayName(channel)}</span>
-                    {secondary && <span className="mythic-chat-channel-meta text-xs truncate whitespace-nowrap">{secondary} </span>}
+                    {secondary && <span className="opacity-80 text-xs truncate whitespace-nowrap">{secondary} </span>}
                     {channelListChips.length > 0 &&
                         <ChatDisplayChipRow chips={channelListChips} />
                     }
@@ -2298,7 +2249,7 @@ const ChatCreateDialog = ({open, onClose, onCreate, chatContainers, currentUser,
             const cloningSameModel = initialChannel?.channel_type === "ai" &&
                 `${initialChannel.chat_container_id}` === `${containerID}` &&
                 initialChannel.chat_model === model;
-            setConfigValues(buildDefaultConfigValues(configOptions, cloningSameModel ? getChannelAIConfig(initialChannel) : {}));
+            setConfigValues(buildDefaultConfigValues(configOptions, cloningSameModel ? initialChannel?.ai_metadata?.config || {} : {}));
         } else {
             setConfigValues({});
         }
@@ -2353,7 +2304,7 @@ const ChatCreateDialog = ({open, onClose, onCreate, chatContainers, currentUser,
             <DialogContent className="mythic-chat-dialog-content flex flex-column px-12" sx={{gap: 1.75, pt: "20px !important"}}>
                 <FormControl size="small" fullWidth>
                     <InputLabel>Type</InputLabel>
-                    <Select label="Type" value={channelType} onChange={changeChannelType}>
+                    <Select variant={"outlined"} label="Type" value={channelType} onChange={changeChannelType}>
                         <MenuItem value="standard">Standard</MenuItem>
                         <MenuItem value="ai">AI</MenuItem>
                     </Select>
@@ -2364,7 +2315,7 @@ const ChatCreateDialog = ({open, onClose, onCreate, chatContainers, currentUser,
                     <>
                         <FormControl size="small" fullWidth>
                             <InputLabel>Container</InputLabel>
-                            <Select label="Container" value={containerID} onChange={changeContainer}>
+                            <Select variant={"outlined"} label="Container" value={containerID} onChange={changeContainer}>
                                 {chatContainers.length === 0 &&
                                     <MenuItem value="" disabled>No chat containers available</MenuItem>
                                 }
@@ -2382,6 +2333,7 @@ const ChatCreateDialog = ({open, onClose, onCreate, chatContainers, currentUser,
                                         <InputLabel>Model</InputLabel>
                                         <Select
                                             label="Model"
+                                            variant={"outlined"}
                                             value={model}
                                             onChange={(e) => setModel(e.target.value)}
                                             renderValue={(selected) => selected}
@@ -2488,7 +2440,7 @@ const ChatSearchDialog = ({open, onClose, onSearch, searchText, setSearchText, s
                                     {result.channel_type === "ai" ? <SmartToyTwoToneIcon fontSize="small" /> : <ForumTwoToneIcon fontSize="small" />}
                                     <span>{result.channel_type === "ai" ? result.channel_name : `#${result.channel_name}`}</span>
                                 </span>
-                                <span className="mythic-chat-search-meta text-xs flex-none whitespace-nowrap">{result.sender_display_name} · {formatTimestamp(result.created_at, viewUTCTime)}</span>
+                                <span className="mythic-chat-search-meta text-xs flex-none whitespace-nowrap">{result.sender_display_name} · {toLocalTime(result.created_at, viewUTCTime)}</span>
                             </span>
                             <span className="mythic-chat-search-message overflow-hidden wrap-anywhere">{renderSearchSnippet(result.message, highlightQuery)}</span>
                         </button>
@@ -2530,7 +2482,7 @@ const ChatEditChannelDialog = ({open, channel, onClose, onSave, chatContainers =
             setAPITokenID(channel.apitokens_id || "");
             setMetadataDisplay(getChannelMetadataDisplayString(channel));
             const initialModel = modelForChannel(channel, chatContainers);
-            setConfigValues(buildDefaultConfigValues(getModelConfigOptions(initialModel), getChannelAIConfig(channel)));
+            setConfigValues(buildDefaultConfigValues(getModelConfigOptions(initialModel),channel?.ai_metadata?.config || {}));
         }
     }, [open, channel, chatContainers]);
     const changeModel = (event) => {
@@ -2554,7 +2506,7 @@ const ChatEditChannelDialog = ({open, channel, onClose, onSave, chatContainers =
         if(isAIChannel){
             update.chat_model = chatModel;
             const metadataWithConfig = applyConfigToMetadata(
-                getChannelAIMetadata(channel),
+                channel?.ai_metadata || {},
                 normalizeConfigForSubmit(configValues, configOptions),
             );
             update.ai_metadata = applyMetadataDisplayToMetadata(metadataWithConfig, metadataDisplay);
@@ -2567,7 +2519,7 @@ const ChatEditChannelDialog = ({open, channel, onClose, onSave, chatContainers =
         (isAIChannel && (!apiTokenID || configHasMissingRequiredValues(configValues, configOptions) || configHasInvalidValues(configValues, configOptions)));
     return (
         <Dialog open={open} onClose={onClose} maxWidth={isAIChannel ? "lg" : "sm"} fullWidth>
-            <DialogTitle>{isAIChannel ? "Edit AI Chat" : "Edit Channel"}</DialogTitle>
+            <DialogTitle>{isAIChannel ? "Edit AI Chat" : "Edit Channel"} {"( #" + channel.id + " )"}</DialogTitle>
             <DialogContent className="mythic-chat-dialog-content flex flex-column px-12" sx={{gap: 1.75, pt: "20px !important"}}>
                 <TextField
                     autoFocus={!isGeneralChannel}
@@ -4286,6 +4238,7 @@ export function Chat({me}) {
                 direction="horizontal"
                 sizes={chatSplitSizes}
                 minSize={[0, 0]}
+                gutterSize={5}
                 onDragEnd={updateChatSplitSizes}
             >
                 <Box className="mythic-chat-sidebar flex flex-column min-h-0 min-w-0 overflow-hidden rounded bg-surface-raised border-subtle">
@@ -4353,26 +4306,26 @@ export function Chat({me}) {
                             <Box
                                 className="mythic-chat-conversation-icon items-center inline-flex flex-none justify-center rounded" >
                                 {selectedChannel?.channel_type === "ai" ? (
-                                    <MythicChatContainerIcon
-                                        className="mythic-chat-conversation-icon items-center inline-flex flex-none justify-center rounded"
-                                        altText={selectedChannel?.chat_container?.name || channelDisplayName(selectedChannel)}
-                                        containerName={selectedChannel?.chat_container?.name}
-                                        iconProps={{fontSize: "small"}}
-                                    />
+                                        <MythicAgentSVGIcon
+                                            payload_type={selectedChannel?.chat_container?.name}
+                                            style={{height: "30px", width: "30px", objectFit: "contain"}}
+                                        />
                                 ) : (
                                     <ForumTwoToneIcon fontSize="small" />
                                 )}
                             </Box>
-                            <Box className="min-w-0 overflow-auto">
+                            <Box className="min-w-0 overflow-auto flex flex-column">
                                 <Typography className="mythic-chat-conversation-title font-800 leading-120" variant="subtitle1" noWrap>
                                     {selectedChannel ? channelDisplayName(selectedChannel) : "Chat"}
                                 </Typography>
-                                <Typography className="mythic-chat-conversation-subtitle" variant="caption" color="text.secondary" noWrap>
-                                    {selectedChannel?.description || selectedChannel?.chat_container?.name || ""}
+                                <Typography className="opacity-80" variant="caption" color="text.secondary" noWrap>
+                                    {selectedChannel?.description || ""}
                                 </Typography>
-                                {selectedConfigChips.length > 0 &&
-                                    <ChatDisplayChipRow chips={selectedConfigChips}  />
-                                }
+                                <span>
+                                    {selectedConfigChips.length > 0 &&
+                                        <ChatDisplayChipRow chips={selectedConfigChips}  />
+                                    }
+                                </span>
                             </Box>
                         </Box>
                         <Box className="mythic-chat-header-actions items-center flex flex-none gap-3">
@@ -4745,7 +4698,7 @@ const getChatMarkdownSurfaceSx = (theme) => {
 
 const ChatAssistantMessage = React.memo(({message, timestamp, viewUTCTime}) => {
     const theme = useTheme();
-    const formattedTimestamp = formatTimestamp(timestamp, viewUTCTime);
+    const formattedTimestamp = toLocalTime(timestamp, viewUTCTime);
     return (
         <Box
             className="mythic-chat-assistant-message max-w-full min-w-0 text-primary"
@@ -5008,7 +4961,7 @@ const ChatEventingUserInteractionEvent = ({message, me, onRefresh, onReview, ref
                     </Box>
                     {refreshedAt &&
                         <Typography className="mythic-chat-special-card-refresh-time text-2xs font-650 leading-120 flex-fill min-w-0 truncate text-muted whitespace-nowrap" variant="caption">
-                            Refreshed {formatTimestamp(refreshedAt, me?.user?.view_utc_time)}
+                            Refreshed {toLocalTime(refreshedAt, me?.user?.view_utc_time)}
                         </Typography>
                     }
                 </Box>
@@ -5075,8 +5028,8 @@ const ChatInputRequestedEvent = ({message, me, onSubmit, submitting}) => {
     }, [pending]);
     const detailItems = [
         {label: "Type", value: inputType},
-        message.updated_at ? {label: "Updated", value: formatTimestamp(message.updated_at, me?.user?.view_utc_time)} : null,
-        snapshot.resolved_at ? {label: "Resolved", value: formatTimestamp(snapshot.resolved_at, me?.user?.view_utc_time)} : null,
+        message.updated_at ? {label: "Updated", value: toLocalTime(message.updated_at, me?.user?.view_utc_time)} : null,
+        snapshot.resolved_at ? {label: "Resolved", value: toLocalTime(snapshot.resolved_at, me?.user?.view_utc_time)} : null,
         snapshot.resolved_by ? {label: "Resolved by", value: snapshot.resolved_by} : null,
         response?.action ? {label: "Action", value: response.action} : null,
     ].filter(Boolean);
@@ -5389,7 +5342,7 @@ const ChatSubagentEvent = ({message, me, onOpenDelegation}) => {
     const detailItems = [
         delegationName ? {label: "Agent", value: delegationName} : null,
         delegationID ? {label: "Delegation", value: delegationID} : null,
-        message.updated_at ? {label: terminal ? "End" : "Updated", value: formatTimestamp(message.updated_at, me?.user?.view_utc_time)} : null,
+        message.updated_at ? {label: terminal ? "End" : "Updated", value: toLocalTime(message.updated_at, me?.user?.view_utc_time)} : null,
     ].filter(Boolean);
     return (
         <Box className={`mythic-chat-inline-event flex flex-column mythic-tone-${getChatStateTone(stateClass)} relative text-primary max-w-full min-w-0`}>
@@ -5484,7 +5437,7 @@ const ChatToolUseEvent = ({message, me, onViewToolOutput}) => {
         snapshot.tool_call_count ? {label: "Call", value: `${snapshot.tool_call_index || 1} of ${snapshot.tool_call_count}`} : null,
         snapshot.requires_confirmation ? {label: "Confirmation", value: "Required"} : null,
         snapshot.confirmed ? {label: "Approval", value: "Confirmed"} : null,
-        message.updated_at ? {label: "Updated", value: formatTimestamp(message.updated_at, me?.user?.view_utc_time)} : null,
+        message.updated_at ? {label: "Updated", value: toLocalTime(message.updated_at, me?.user?.view_utc_time)} : null,
     ].filter(Boolean);
     if(isDuplicateMCPConfirmationWait){
         return null;
@@ -5552,7 +5505,7 @@ const ChatToolUseEvent = ({message, me, onViewToolOutput}) => {
 
 const ChatSpecialEventFrame = ({message, me, children}) => {
     const theme = useTheme();
-    const formattedTimestamp = formatTimestamp(message.created_at, me?.user?.view_utc_time);
+    const formattedTimestamp = toLocalTime(message.created_at, me?.user?.view_utc_time);
     return (
         <Box className="min-w-0 w-full" sx={getChatMarkdownSurfaceSx(theme)}>
             {formattedTimestamp &&
@@ -5682,7 +5635,7 @@ const MessageBubbleComponent = ({message, request, me, onEdit, onDelete, onRetry
                         {streaming && <MythicChip compact={true} color="warning" variant="outlined" label={message.status} />}
                     </Box>
                     <Box className="mythic-chat-message-actions items-center flex gap-1 whitespace-nowrap">
-                        <Typography variant="caption" color="text.secondary">{formatTimestamp(message.created_at, me?.user?.view_utc_time)}</Typography>
+                        <Typography variant="caption" color="text.secondary">{toLocalTime(message.created_at, me?.user?.view_utc_time)}</Typography>
                         {request && ["error", "cancelled"].includes(request.status) && (message.status === "error" || message.status === "cancelled") &&
                             <MythicStyledTooltip title="Retry request">
                                 <MythicActionButton iconOnly size="small" onClick={() => onRetry(request.id)}>

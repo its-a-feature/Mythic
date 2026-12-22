@@ -446,14 +446,14 @@ func UninstallService(services []string) {
 			if manager.GetManager().IsServiceRunning(strings.ToLower(service)) {
 				if err := ServiceStop([]string{strings.ToLower(service)}, false); err != nil {
 					log.Printf("[-] Failed to stop container: %v\n", err)
-					return
+					continue
 				}
 			}
 			log.Printf("[*] Removing %s from docker-compose\n", strings.ToLower(service))
 			err := manager.GetManager().RemoveServices([]string{strings.ToLower(service)}, false)
 			if err != nil {
 				log.Printf("[-] Failed to remove docker compose entry: %v\n", err)
-				return
+				continue
 			}
 			log.Printf("[*] Removing Payload Type folder from disk\n")
 			found = true
@@ -493,7 +493,7 @@ func UninstallService(services []string) {
 		}
 
 		if found {
-			log.Printf("[*] Removing associated .ENV settings...\n", service)
+			log.Printf("[*] Removing associated %s .ENV settings...\n", service)
 			err := config.RemoveConfigStrings([]string{
 				fmt.Sprintf("%s_remote_image", service),
 				fmt.Sprintf("%s_use_volume", service),
@@ -509,9 +509,8 @@ func UninstallService(services []string) {
 				log.Printf("[*] Restarting mythic_documentation container to pull in changes\n")
 				ServiceStart([]string{"mythic_documentation"}, true)
 			}
-			return
 		} else {
-			log.Fatalf("[-] Failed to find any service folder by that name\n")
+			log.Printf("[-] Failed to find any service folder by name: %s\n", service)
 		}
 	}
 }

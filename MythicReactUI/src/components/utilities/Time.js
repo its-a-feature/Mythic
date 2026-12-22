@@ -31,10 +31,9 @@ function formatDate(date) {
 }
 export function toLocalTimeShort(date, view_utc) {
     try {
-        if(date === null){
+        if(date === null || date === undefined){
             return "N/A";
         }
-        let init_date = new Date(date);
         if (view_utc) {
             return formatDate(view_utc);
         } else {

@@ -71,6 +71,7 @@ type cachedUUIDInfo struct {
 	SuccessfulDecKeyOpt          *[]byte // if there are multiple options, track which one worked
 	IsP2P                        bool
 	PayloadID                    int
+	PayloadUUID                  string
 	PayloadTypeID                int
 	PayloadTypeName              string
 	PayloadTypeMessageFormat     string
@@ -821,6 +822,7 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 	if err := database.DB.Get(&callback, `SELECT
 		callback.id, callback.enc_key, callback.dec_key, callback.crypto_type, callback.operation_id, callback.last_checkin, callback.display_id, callback.trigger_on_checkin_after_time, callback.active,
 		payload.id "payload.id", 
+		payload.uuid "payload.uuid",
 		payloadtype.id "payload.payloadtype.id", 
 		payloadtype.name "payload.payloadtype.name", 
 		payloadtype.mythic_encrypts "payload.payloadtype.mythic_encrypts",
@@ -836,6 +838,7 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 		newCache.CallbackAllowedFromPayload = true
 		newCache.UUIDType = UUIDTYPECALLBACK
 		newCache.PayloadID = callback.Payload.ID
+		newCache.PayloadUUID = callback.Payload.UuID
 		newCache.PayloadTypeID = callback.Payload.Payloadtype.ID
 		newCache.PayloadTypeName = callback.Payload.Payloadtype.Name
 		newCache.PayloadTypeMessageFormat = callback.Payload.Payloadtype.MessageFormat
@@ -870,6 +873,7 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 		newCache.UUIDType = UUIDTYPEPAYLOAD
 		newCache.CallbackAllowedFromPayload = payload.CallbackAllowed
 		newCache.PayloadID = payload.ID
+		newCache.PayloadUUID = payload.UuID
 		newCache.PayloadTypeID = payload.Payloadtype.ID
 		newCache.PayloadTypeName = payload.Payloadtype.Name
 		newCache.PayloadTypeMessageFormat = payload.Payloadtype.MessageFormat
@@ -933,6 +937,7 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 	} else if err = database.DB.Get(&stager, `SELECT
 		staginginfo.id, staginginfo.enc_key, staginginfo.dec_key, staginginfo.crypto_type,
 		payload.id "payload.id",
+		payload.uuid "payload.uuid",
 		payload.operation_id "payload.operation_id",
 		payload.callback_allowed "payload.callback_allowed",
 		payloadtype.id "payload.payloadtype.id", 
@@ -953,6 +958,7 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 		newCache.StagingDecKey = stager.DecKey
 		newCache.CryptoType = stager.CryptoType
 		newCache.PayloadID = stager.Payload.ID
+		newCache.PayloadUUID = stager.Payload.UuID
 		newCache.PayloadTypeID = stager.Payload.Payloadtype.ID
 		newCache.PayloadTypeName = stager.Payload.Payloadtype.Name
 		newCache.PayloadTypeMessageFormat = stager.Payload.Payloadtype.MessageFormat
