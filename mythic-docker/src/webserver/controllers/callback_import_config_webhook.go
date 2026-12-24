@@ -299,7 +299,7 @@ VALUES (:total_chunks, :chunks_received, :complete, :is_payload, :filename, :ope
 		logging.LogError(err, "Failed to get payload data")
 		c.JSON(http.StatusOK, gin.H{"status": "error", "error": err.Error()})
 		return
-	} else if operatorOperation.CurrentOperation.ID != payload.OperationID {
+	} else if err == nil {
 		c.JSON(http.StatusOK, gin.H{"status": "error", "error": "callback's payload already exists on this server - can't add it to another operation"})
 		return
 	}
