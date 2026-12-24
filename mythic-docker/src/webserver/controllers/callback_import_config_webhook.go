@@ -138,20 +138,6 @@ func ImportCallbackConfigWebhook(c *gin.Context) {
 		fileMeta.EventStepInstanceID.Valid = true
 		fileMeta.EventStepInstanceID.Int64 = int64(authContext.EventStepInstanceID)
 	}
-	statement, err := database.DB.PrepareNamed(`INSERT INTO filemeta
-(total_chunks, chunks_received, complete, is_payload, filename, operation_id, operator_id, agent_file_id, path, apitokens_id, eventstepinstance_id)
-VALUES (:total_chunks, :chunks_received, :complete, :is_payload, :filename, :operation_id, :operator_id, :agent_file_id, :path, :apitokens_id, :eventstepinstance_id) RETURNING id`)
-	if err != nil {
-		logging.LogError(err, "Failed to make named statement for filemeta")
-		c.JSON(http.StatusOK, gin.H{"status": "error", "error": err.Error()})
-		return
-	}
-	err = statement.Get(&fileMeta.ID, fileMeta)
-	if err != nil {
-		logging.LogError(err, "Failed to create filemeta information")
-		c.JSON(http.StatusOK, gin.H{"status": "error", "error": err.Error()})
-		return
-	}
 	payload := databaseStructs.Payload{
 		UuID:           callbackConfig.Payload.UuID,
 		Description:    callbackConfig.Payload.Description,
@@ -173,10 +159,25 @@ VALUES (:total_chunks, :chunks_received, :complete, :is_payload, :filename, :ope
 		payload.EventStepInstanceID.Valid = true
 		payload.EventStepInstanceID.Int64 = int64(authContext.EventStepInstanceID)
 	}
-	payload.FileID.Valid = true
-	payload.FileID.Int64 = int64(fileMeta.ID)
+
 	err = database.DB.Get(&payload, `SELECT * FROM payload WHERE uuid=$1`, payload.UuID)
 	if errors.Is(err, sql.ErrNoRows) {
+		statement, err := database.DB.PrepareNamed(`INSERT INTO filemeta
+(total_chunks, chunks_received, complete, is_payload, filename, operation_id, operator_id, agent_file_id, path, apitokens_id, eventstepinstance_id)
+VALUES (:total_chunks, :chunks_received, :complete, :is_payload, :filename, :operation_id, :operator_id, :agent_file_id, :path, :apitokens_id, :eventstepinstance_id) RETURNING id`)
+		if err != nil {
+			logging.LogError(err, "Failed to make named statement for filemeta")
+			c.JSON(http.StatusOK, gin.H{"status": "error", "error": err.Error()})
+			return
+		}
+		err = statement.Get(&fileMeta.ID, fileMeta)
+		if err != nil {
+			logging.LogError(err, "Failed to create filemeta information")
+			c.JSON(http.StatusOK, gin.H{"status": "error", "error": err.Error()})
+			return
+		}
+		payload.FileID.Valid = true
+		payload.FileID.Int64 = int64(fileMeta.ID)
 		statement, err = database.DB.PrepareNamed(`INSERT INTO payload
 			(uuid,description,payload_type_id,operation_id,os,build_phase, build_container, build_message, build_stderr, build_stdout, operator_id, file_id, apitokens_id, eventstepinstance_id)
 			VALUES (:uuid, :description, :payload_type_id, :operation_id, :os, :build_phase, :build_container, :build_message, :build_stderr, :build_stdout, :operator_id, :file_id, :apitokens_id, :eventstepinstance_id)
@@ -311,7 +312,7 @@ VALUES (:total_chunks, :chunks_received, :complete, :is_payload, :filename, :ope
 		callbackConfig.Callback.EventStepInstanceID.Valid = true
 		callbackConfig.Callback.EventStepInstanceID.Int64 = int64(authContext.EventStepInstanceID)
 	}
-	statement, err = database.DB.PrepareNamed(`INSERT INTO callback
+	statement, err := database.DB.PrepareNamed(`INSERT INTO callback
 	(agent_callback_id, "user", host, pid, ip, external_ip, process_name, description, registered_payload_id, integrity_level,
 	 operation_id, crypto_type, enc_key, dec_key, os, architecture, "domain", extra_info, sleep_info, mythictree_groups, operator_id, eventstepinstance_id)
 	 VALUES (:agent_callback_id, :user, :host, :pid, :ip, :external_ip, :process_name, :description, :registered_payload_id,
@@ -363,7 +364,7 @@ func ensureC2Profile(c2Info rabbitmq.PayloadConfigurationC2Profile, operationID 
 	c2profile := databaseStructs.C2profile{Name: c2Info.Name, IsP2p: c2Info.IsP2P}
 	err := database.DB.Get(&c2profile, `SELECT * FROM c2profile WHERE "name"=$1`, c2profile.Name)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			// c2 profile doesn't exist, need to add it
 			statement, err := database.DB.PrepareNamed(`INSERT INTO c2profile
 				("name", is_p2p) VALUES (:name, :is_p2p) RETURNING id`)
@@ -484,7 +485,7 @@ func ensureCommands(cmdName string, payloadTypeID int, callbackID int, payloadID
 	err := database.DB.Get(&command, `SELECT id FROM command WHERE cmd=$1 AND payload_type_id=$2`,
 		cmdName, payloadTypeID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			// need to create it
 			statement, err := database.DB.PrepareNamed(`INSERT INTO command (cmd, payload_type_id)
 			VALUES (:cmd, :payload_type_id) RETURNING id`)
