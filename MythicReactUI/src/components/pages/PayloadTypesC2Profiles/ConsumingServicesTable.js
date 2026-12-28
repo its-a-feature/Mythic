@@ -266,7 +266,6 @@ export const ConsumingServicesTableRow = ({service, showDeleted}) => {
             case "webhook":
                 return renderBaseRow({
                     w,
-                    typeLabel: "Webhook",
                     metadataItems: [
                         {label: "Type", value: w.type},
                         {label: "Version", value: w.semver, chip: true},
@@ -277,7 +276,6 @@ export const ConsumingServicesTableRow = ({service, showDeleted}) => {
             case "logging":
                 return renderBaseRow({
                     w,
-                    typeLabel: "Logger",
                     metadataItems: [
                         {label: "Type", value: w.type},
                         {label: "Version", value: w.semver, chip: true},
@@ -288,7 +286,6 @@ export const ConsumingServicesTableRow = ({service, showDeleted}) => {
             case "eventing":
                 return renderBaseRow({
                     w,
-                    typeLabel: "Eventing",
                     metadataItems: [
                         {label: "Type", value: w.type},
                         {label: "Version", value: w.semver, chip: true},
@@ -299,7 +296,6 @@ export const ConsumingServicesTableRow = ({service, showDeleted}) => {
             case "auth":
                 return renderBaseRow({
                     w,
-                    typeLabel: "Auth",
                     metadataItems: [
                         {label: "Type", value: w.type},
                         {label: "Version", value: w.semver, chip: true},
@@ -309,7 +305,6 @@ export const ConsumingServicesTableRow = ({service, showDeleted}) => {
             case "chat":
                 return renderBaseRow({
                     w,
-                    typeLabel: "Chat",
                     metadataItems: [
                         {label: "Type", value: w.type},
                         {label: "Version", value: w.semver, chip: true},

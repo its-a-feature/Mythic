@@ -1087,20 +1087,12 @@ function TopBarRightShortcutsVertical({me, menuOpen, serverName}){
   };
   const documentationOptions = [
       {
-          name: "Agent Documentation",
-          to: "/docs/agents",
-      },
-      {
-          name: "Wrapper Documentation",
-          to: "/docs/wrappers"
-      },
-      {
-          name: "C2 Profile Documentation",
-          to: "/docs/c2-profiles"
+          name: "Installed Service Documentation",
+          href: "/docs/"
       },
       {
           name: "Mythic Documentation",
-          to:  "https://docs.mythic-c2.net"
+          href: "https://docs.mythic-c2.net"
       }
   ]
   const settingsOptions = [
@@ -1168,9 +1160,9 @@ function TopBarRightShortcutsVertical({me, menuOpen, serverName}){
                                     key={option.name}
                                     disabled={option.disabled}
                                     onClick={handleDocumentationClose}
-                                    component={Link}
+                                    component="a"
                                     target={"_blank"}
-                                    to={option.to}
+                                    href={option.href}
                                 >
                                     {option.name}
                                 </DropdownMenuItem>

@@ -272,7 +272,7 @@ export function Step5Build(props){
                             <div key={c} style={{display: "flex", alignItems: "center", justifyContent: "space-between"}}>
                                 {c}
                                 <MythicActionButton iconOnly appearance="raised" colorMode="hover" tone="info" size="small" onClick={(e) => e.stopPropagation()}
-                                            href={"/docs/agents/" + props.buildOptions[1].payload_type + "/commands/" + c}
+                                            href={"/docs/" + props.buildOptions[1].payload_type.toLowerCase() + "/commands/" + c + "/"}
                                             style={{marginLeft: "10px", float: "right"}} target="_blank">
                                     <MenuBookIcon fontSize="small"/>
                                 </MythicActionButton>

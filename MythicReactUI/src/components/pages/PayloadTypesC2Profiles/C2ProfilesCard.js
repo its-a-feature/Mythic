@@ -254,7 +254,7 @@ export function C2ProfilesRow({service, showDeleted}) {
                     <MythicStyledTooltip title={"Documentation"}>
                         <MythicActionButton iconOnly
                             appearance="raised" colorMode="hover" tone="info"
-                            href={"/docs/c2-profiles/" + service.name.toLowerCase()}
+                            href={"/docs/" + service.name.toLowerCase() + "/"}
                             target="_blank"
                             size="small">
                             <MenuBookIcon fontSize="small" />

@@ -34,6 +34,8 @@ const SUB_Payload_Types = gql`
     agent_type
     semver
     wrapper_payload_requirements
+    c2_parameter_deviations
+    command_augment_supported_agents
     translationcontainer {
         id
         name
@@ -199,8 +201,6 @@ export function PayloadTypesC2Profiles({me}){
                 return [];
         }
     }
-    const currentTab = tabTypes[value] || tabTypes[0];
-    const currentContainers = getContainersForTab(currentTab);
     const getTabComponent = () => {
         switch(value){
             case 0:
@@ -310,6 +310,7 @@ export function PayloadTypesC2Profiles({me}){
 
 const PayloadTypesC2ProfilesTableRow = ({service, showDeleted}) => {
     if(service.__typename === "payloadtype"){
+        // payload type, command augment, and 3rd party service
         return <PayloadTypeRow service={service} showDeleted={showDeleted} />
     } else if(service.__typename === "c2profile"){
         return <C2ProfilesRow service={service} showDeleted={showDeleted} />

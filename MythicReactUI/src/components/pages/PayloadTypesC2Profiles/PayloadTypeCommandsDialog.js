@@ -162,7 +162,7 @@ export function PayloadTypeCommandDialog({service, payload_name, onClose}) {
                                         <MythicStyledTooltip title="Documentation">
                                             <MythicActionButton iconOnly
                                                 appearance="raised" colorMode="hover" tone="info"
-                                                href={service.wrapper ? "/docs/wrappers/" + service.name : "/docs/agents/" + service.name}
+                                                href={"/docs/" + service.name.toLowerCase() + "/"}
                                                 target="_blank"
                                                 size="small">
                                                 <MenuBookIcon fontSize="small" />

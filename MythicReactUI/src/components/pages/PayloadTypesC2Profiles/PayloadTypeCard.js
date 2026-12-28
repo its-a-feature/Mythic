@@ -32,7 +32,39 @@ mutation togglePayloadTypeDeleteStatus($payloadtype_id: Int!, $deleted: Boolean!
   }
 }
 `;
-
+const RenderC2Deviations = ({deviations}) => {
+    return <InstalledServiceMetadataSummary
+        items={Object.keys(deviations).map(c2 => {
+            return {
+                label: c2, value: [
+                    ...Object.keys(deviations[c2]).map(w => {
+                        if(!w.supported){
+                            return `${w}: unused`
+                        }
+                        if(w.default_value){
+                            return `${w}: new default`
+                        }
+                        if(w.choices.length > 0 || (w.dictionary_choices !== null && w.dictionary_choices.length > 0)){
+                            return `${w}: new choices`
+                        }
+                    }),
+                ]
+            }
+        })}
+    />;
+}
+const RenderWrapperPayloadRequirements = ({requirements}) => {
+    return <InstalledServiceMetadataSummary
+        items={requirements.map(r => {
+            return {
+                label: "Requirement", value: [
+                    ...Object.keys(r.when).map(w => `when: this.${w}=${r.when[w]}`),
+                    ...Object.keys(r.requires).map(w => `needs: target.${w}=${r.requires[w]}`)
+                ]
+            }
+        })}
+    />;
+}
 export function PayloadTypeRow({service, showDeleted}){
     const [openBuildingDialog, setOpenBuildingDialog] = React.useState(false);
     const [openBuildParameterInstancesDialog, setOpenBuildParameterInstancesDialog] = React.useState(false);
@@ -51,8 +83,7 @@ export function PayloadTypeRow({service, showDeleted}){
     });
     const [openCommandsDialog, setOpenCommandsDialog] = React.useState(false);
     const [openListFilesDialog, setOpenListFilesDialog] = React.useState(false);
-    const typeLabel = service.wrapper ? "Wrapper" : service.agent_type === "agent" ? "Agent" : service.agent_type === "service" ? "3rd Party Service" : "Command Augmentation";
-    const wrapperRuleCount = service.wrapper_payload_requirements?.length || 0;
+    const typeLabel = service.wrapper ? "Wrapper" : service.agent_type === "agent" ? "Agent" : null;
     const supportedOS = React.useMemo(() => service.supported_os || [], [service.supported_os]);
     const onAcceptDelete = () => {
         updateDeleted({variables: {payloadtype_id: service.id, deleted: !service.deleted}})
@@ -92,7 +123,9 @@ export function PayloadTypeRow({service, showDeleted}){
                             {label: "Author", value: service.author},
                             {label: "Version", value: service.semver, chip: true},
                             {label: "Supported OS", value: supportedOS},
-                            {label: "Wrapper rules", value: service.wrapper ? `${wrapperRuleCount} configured` : undefined},
+                            {label: "Supported Agents", value: service.command_augment_supported_agents},
+                            {label: "C2 Deviations", render: Object.keys(service?.c2_parameter_deviations || {}).length > 0 && <RenderC2Deviations deviations={service.c2_parameter_deviations} />},
+                            {label: "Wrapper rules", render: service.wrapper_payload_requirements.length > 0 && <RenderWrapperPayloadRequirements requirements={service.wrapper_payload_requirements} />},
                         ]}
                         description={service.note}
                     />
@@ -102,7 +135,7 @@ export function PayloadTypeRow({service, showDeleted}){
                     <MythicStyledTooltip title={"Documentation"}>
                         <MythicActionButton iconOnly
                             appearance="raised" colorMode="hover" tone="info"
-                            href={service.wrapper ? "/docs/wrappers/" + service.name : "/docs/agents/" + service.name}
+                            href={"/docs/" + service.name.toLowerCase() + "/"}
                             target="_blank"
                             size="small">
                             <MenuBookIcon fontSize="small" />

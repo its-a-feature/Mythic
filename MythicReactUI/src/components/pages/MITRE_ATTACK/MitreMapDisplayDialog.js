@@ -105,7 +105,7 @@ function DetailedCommandMappingTables({commands}){
                       <TableCell>{entry}</TableCell>
                       <TableCell>
                       <MythicActionButton colorMode="always" variant="contained" tone="primary" target="_blank"
-                              href={"/docs/agents/" + c[0] + "/commands/" + entry}>Docs</MythicActionButton>
+                              href={"/docs/" + c[0].toLowerCase() + "/commands/" + entry + "/"}>Docs</MythicActionButton>
                       </TableCell>
                   </TableRow>
                 ))}

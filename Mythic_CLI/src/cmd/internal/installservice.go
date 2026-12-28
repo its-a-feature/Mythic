@@ -180,162 +180,66 @@ func InstallFolder(installPath string, overWrite bool, keepVolume bool, installU
 	} else {
 		log.Printf("[*] Skipping over C2 Profile\n")
 	}
-	if !installConfig.GetBool("exclude_documentation_payload") {
-		// handle payload documentation copying here
-		files, err := ioutil.ReadDir(filepath.Join(installPath, "documentation-payload"))
-		if err != nil {
-			log.Printf("[-] Failed to list contents of documentation_payload folder from clone: %v\n", err)
-		} else {
-			for _, f := range files {
-				if f.IsDir() {
-					log.Printf("[*] Processing Documentation for %s\n", f.Name())
-					if !config.GetMythicEnv().GetBool("documentation_use_volume") {
-						if utils.DirExists(filepath.Join(workingPath, "documentation-docker", "content", "Agents", f.Name())) {
-							if overWrite || config.AskConfirm("[*] "+f.Name()+" documentation already exists. Replace current version? ") {
-								log.Printf("[*] Removing current version\n")
-								err = os.RemoveAll(filepath.Join(workingPath, "documentation-docker", "content", "Agents", f.Name()))
-								if err != nil {
-									log.Printf("[-] Failed to remove current version: %v\n", err)
-									log.Printf("[-] Continuing to the next payload documentation\n")
-									continue
-								} else {
-									log.Printf("[+] Successfully removed the current version\n")
-								}
-							} else {
-								log.Printf("[!] Skipping documentation for , %s\n", f.Name())
-								continue
-							}
-						}
-						log.Printf("[*] Copying new documentation into place\n")
-						err = utils.CopyDir(filepath.Join(installPath, "documentation-payload", f.Name()), filepath.Join(workingPath, "documentation-docker", "content", "Agents", f.Name()))
-						if err != nil {
-							log.Printf("[-] Failed to copy directory over\n")
-							continue
-						}
-					} else {
-						err = moveFileToVolume("mythic_documentation", "mythic_documentation_volume",
-							filepath.Join("content", "Agents"),
-							filepath.Join(installPath, "documentation-payload", f.Name()))
-						if err != nil {
-							log.Printf("[-] Failed to install documentation for payload: %v\n", err)
-							continue
-						}
-					}
-
-				}
-			}
-			log.Printf("[+] Successfully installed Payload documentation\n")
-		}
-
-	} else {
-		log.Printf("[*] Skipping over Payload Documentation\n")
+	// Prefer the generic folder when a package also provides legacy documentation.
+	docSources := []struct {
+		folder  string
+		exclude string
+	}{
+		{"documentation", "exclude_documentation"},
+		{"documentation-payload", "exclude_documentation_payload"},
+		{"documentation-c2", "exclude_documentation_c2"},
+		{"documentation-wrapper", "exclude_documentation_wrapper"},
 	}
-	if !installConfig.GetBool("exclude_documentation_c2") {
-		// handle the c2 documentation copying here
-		files, err := ioutil.ReadDir(filepath.Join(installPath, "documentation-c2"))
-		if err != nil {
-			log.Printf("[-] Failed to list contents of documentation_payload folder from clone")
-		} else {
-			for _, f := range files {
-				if f.IsDir() {
-					log.Printf("[*] Processing Documentation for %s\n", f.Name())
-					if !config.GetMythicEnv().GetBool("mythic_documentation_use_volume") {
-						if utils.DirExists(filepath.Join(workingPath, "documentation-docker", "content", "C2 Profiles", f.Name())) {
-							if overWrite || config.AskConfirm("[*] "+f.Name()+" documentation already exists. Replace current version? ") {
-								log.Printf("[*] Removing current version\n")
-								err = os.RemoveAll(filepath.Join(workingPath, "documentation-docker", "content", "C2 Profiles", f.Name()))
-								if err != nil {
-									log.Printf("[-] Failed to remove current version: %v\n", err)
-									log.Printf("[-] Continuing to the next c2 documentation\n")
-									continue
-								} else {
-									log.Printf("[+] Successfully removed the current version\n")
-								}
-							} else {
-								log.Printf("[!] Skipping documentation for %s\n", f.Name())
-								continue
-							}
-						}
-						log.Printf("[*] Copying new documentation version into place\n")
-						err = utils.CopyDir(filepath.Join(installPath, "documentation-c2", f.Name()),
-							filepath.Join(workingPath, "documentation-docker", "content", "C2 Profiles", f.Name()))
-						if err != nil {
-							log.Printf("[-] Failed to copy directory over\n")
-							continue
-						}
-					} else {
-						err = moveFileToVolume("mythic_documentation", "mythic_documentation_volume",
-							filepath.Join("content", "C2 Profiles"),
-							filepath.Join(installPath, "documentation-c2", f.Name()))
-						if err != nil {
-							log.Printf("[-] Failed to install documentation for c2: %v\n", err)
-							continue
-						}
-
-					}
-
-				}
-			}
-			log.Printf("[+] Successfully installed c2 documentation\n")
+	handledDocs := make(map[string]bool)
+	docRoot := filepath.Join(workingPath, "documentation-docker", "content")
+	useDocVolume := config.GetMythicEnv().GetBool("documentation_use_volume")
+	for _, docSource := range docSources {
+		if installConfig.GetBool(docSource.exclude) {
+			continue
 		}
-
-	} else {
-		log.Printf("[*] Skipping over C2 Documentation\n")
-	}
-	if !installConfig.GetBool("exclude_documentation_wrapper") {
-		// handle payload documentation copying here
-		files, err := ioutil.ReadDir(filepath.Join(installPath, "documentation-wrapper"))
+		sourceRoot := filepath.Join(installPath, docSource.folder)
+		entries, err := os.ReadDir(sourceRoot)
+		if os.IsNotExist(err) {
+			continue
+		}
 		if err != nil {
-			log.Printf("[-] Failed to list contents of documentation-wrapper folder from clone: %v\n", err)
-		} else {
-			for _, f := range files {
-				if f.IsDir() {
-					log.Printf("[*] Processing Documentation for %s\n", f.Name())
-					if !config.GetMythicEnv().GetBool("mythic_documentation_use_volume") {
-						if utils.DirExists(filepath.Join(workingPath, "documentation-docker", "content", "Wrappers", f.Name())) {
-							if overWrite || config.AskConfirm("[*] "+f.Name()+" documentation already exists. Replace current version? ") {
-								log.Printf("[*] Removing current version\n")
-								err = os.RemoveAll(filepath.Join(workingPath, "documentation-docker", "content", "Wrappers", f.Name()))
-								if err != nil {
-									log.Printf("[-] Failed to remove current version: %v\n", err)
-									log.Printf("[-] Continuing to the next wrapper documentation\n")
-									continue
-								} else {
-									log.Printf("[+] Successfully removed the current version\n")
-								}
-							} else {
-								log.Printf("[!] Skipping documentation for , %s\n", f.Name())
-								continue
-							}
-						}
-						log.Printf("[*] Copying new documentation into place\n")
-						err = utils.CopyDir(filepath.Join(installPath, "documentation-wrapper", f.Name()),
-							filepath.Join(workingPath, "documentation-docker", "content", "Wrappers", f.Name()))
-						if err != nil {
-							log.Printf("[-] Failed to copy directory over\n")
-							continue
-						}
-					} else {
-						err = moveFileToVolume("mythic_documentation", "mythic_documentation_volume",
-							filepath.Join("content", "Wrappers"),
-							filepath.Join(installPath, "documentation-wrapper", f.Name()))
-						if err != nil {
-							log.Printf("[-] Failed to install documentation for wrapper: %v\n", err)
-							continue
-						}
+			log.Printf("[-] Failed to list %s: %v\n", sourceRoot, err)
+			continue
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if !entry.IsDir() || handledDocs[name] {
+				continue
+			}
+			log.Printf("[*] Processing documentation for %s\n", name)
+			source := filepath.Join(sourceRoot, name)
+			if useDocVolume {
+				err = manager.GetManager().CopyIntoVolume("mythic_documentation", source, "content", "mythic_documentation_volume")
+			} else {
+				destination := filepath.Join(docRoot, name)
+				if utils.DirExists(destination) {
+					if !overWrite && !config.AskConfirm("[*] "+name+" documentation already exists. Replace current version? ") {
+						handledDocs[name] = true
+						continue
+					}
+					if err = os.RemoveAll(destination); err != nil {
+						log.Printf("[-] Failed to remove current documentation for %s: %v\n", name, err)
+						continue
 					}
 				}
+				err = utils.CopyDir(source, destination)
 			}
-			log.Printf("[+] Successfully installed Wrapper documentation\n")
+			if err != nil {
+				log.Printf("[-] Failed to install documentation for %s: %v\n", name, err)
+				continue
+			}
+			handledDocs[name] = true
 		}
-	} else {
-		log.Printf("[*] Skipping over Wrapper Documentation\n")
 	}
 	if manager.GetManager().IsServiceRunning("mythic_documentation") {
 		log.Printf("[*] Restarting mythic_documentation container to pull in changes\n")
 		ServiceStop([]string{"mythic_documentation"}, true)
 		manager.GetManager().BuildServices([]string{"mythic_documentation"}, true)
-		//ServiceStart([]string{"mythic_documentation"}, true)
 	}
 	return nil, additionalServices
 }
@@ -463,32 +367,15 @@ func UninstallService(services []string) {
 			}
 			log.Printf("[+] Successfully removed %s's folder\n", service)
 
-			if utils.DirExists(filepath.Join(workingPath, "documentation-docker", "content", "Agents", service)) {
-				log.Printf("[*] Removing Payload Type's Documentation from disk\n")
-				err = os.RemoveAll(filepath.Join(workingPath, "documentation-docker", "content", "Agents", service))
-				if err != nil {
-					log.Fatalf("[-] Failed to remove Payload Type's Documentation: %v\n", err)
+			for _, section := range []string{"", "Agents", "C2 Profiles", "Wrappers"} {
+				docPath := filepath.Join(workingPath, "documentation-docker", "content", section, service)
+				if utils.DirExists(docPath) {
+					err = os.RemoveAll(docPath)
+					if err != nil {
+						log.Printf("[-] Failed to remove %s documentation: %v\n", service, err)
+					}
+					log.Printf("[+] Successfully removed %s documentation\n", service)
 				}
-				log.Printf("[+] Successfully removed Payload Type's Documentation\n")
-
-			}
-			if utils.DirExists(filepath.Join(workingPath, "documentation-docker", "content", "C2 Profiles", service)) {
-				log.Printf("[*] Removing C2 Profile's Documentation\n")
-				err = os.RemoveAll(filepath.Join(workingPath, "documentation-docker", "content", "C2 Profiles", service))
-				if err != nil {
-					log.Fatalf("[-] Failed to remove C2 Profile's Documentation: %v\n", err)
-				}
-				log.Printf("[+] Successfully removed C2 Profile's Documentation\n")
-
-			}
-			if utils.DirExists(filepath.Join(workingPath, "documentation-docker", "content", "Wrappers", service)) {
-				log.Printf("[*] Removing C2 Profile's Documentation\n")
-				err = os.RemoveAll(filepath.Join(workingPath, "documentation-docker", "content", "Wrappers", service))
-				if err != nil {
-					log.Fatalf("[-] Failed to remove C2 Profile's Documentation: %v\n", err)
-				}
-				log.Printf("[+] Successfully removed C2 Profile's Documentation\n")
-
 			}
 		}
 

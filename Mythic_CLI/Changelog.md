@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## [0.3.32] - 2026-12-28
+
+- Updated docs to all be in one folder 
+- added support for generic `documentation` folder in Install path
+- added support for `exclude_documentation` in config when installing
+
 ## [0.3.31] - 2026-12-21
 
 - Updated uninstall to allow uninstalling multiple at once

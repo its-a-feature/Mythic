@@ -836,7 +836,7 @@ function DetailedPayloadInnerTable(props){
                                               appearance="raised" colorMode="hover" tone="info"
                                               size="small"
                                               target="_blank"
-                                              href={"/docs/agents/" + data.payload[0].payloadtype.name + "/commands/" + cmd.cmd}
+                                              href={"/docs/" + data.payload[0].payloadtype.name.toLowerCase() + "/commands/" + cmd.cmd + "/"}
                                           >
                                               <MenuBookIcon fontSize="small" />
                                           </MythicActionButton>

@@ -592,7 +592,7 @@ export function DetailedCallbackTable(props){
                                   appearance="raised" colorMode="hover" tone="info"
                                   size="small"
                                   target="_blank"
-                                  href={"/docs/agents/" + cmd.payload_type + "/commands/" + cmd.cmd}
+                                  href={"/docs/" + cmd.payload_type.toLowerCase() + "/commands/" + cmd.cmd + "/"}
                               >
                                   <MenuBookIcon fontSize="small" />
                               </MythicActionButton>

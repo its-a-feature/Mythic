@@ -181,7 +181,7 @@ This is normally accessed through the nginx reverse proxy though via /docs`
 	mythicEnvInfo["documentation_bind_localhost_only"] = `This specifies if the documentation container will expose the documentation_port on 0.0.0.0 or 127.0.0.1`
 
 	mythicEnv.SetDefault("documentation_use_volume", false)
-	mythicEnvInfo["documentation_use_volume"] = `The documentation container gets dynamic from installed agents and c2 profiles. 
+	mythicEnvInfo["documentation_use_volume"] = `The documentation container serves documentation from installed services.
 If this is True, then a docker volume is created and mounted into the container to host these pieces. 
 If this is false, then the local filesystem is mounted inside the container instead. `
 

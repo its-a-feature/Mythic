@@ -1,36 +1,7 @@
 +++
-title = "Agents"
-chapter = false
-weight = 5
+title = "File editor response protocol"
+hidden = true
 +++
-
-## Agent Documentation
-
-This section aims to be an in-depth way to reference documentation about specific agents. Each agent has the following breakdown:
-
-### Overview
-
-This is a high level overview of the agent, interesting features to note about it, authors, and special thanks.
-
-### OPSEC
-
-This is an overview of operational security considerations related to the agent.
-
-### Commands
-
-This section breaks down each command, gives information about parameters, example usages, and any specific interesting details about it.
-
-### Development
-
-This section goes into the ideal development environment and information about how to add/modify commands and c2 profiles.
-
-### C2 Profiles
-
-This section goes into the different c2 profiles the agent supports and any details about the agent's specific implementation
-
-{{% children  %}}
-
-## File editor response protocol
 
 Commands that advertise `task_response:file_editor` can keep a task open while an operator edits a UTF-8 file of up to 2 MB from task output. This renderer uses the existing top-level `interactive` and file-transfer fields; edited bytes are staged with the normal task-file upload flow and are never placed in interactive task parameters.
 

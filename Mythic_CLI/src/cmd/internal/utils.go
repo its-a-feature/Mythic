@@ -106,21 +106,21 @@ func generateCerts() error {
 func updateNginxBlockLists() {
 	ipString := config.GetMythicEnv().GetString("allowed_ip_blocks")
 	ipList := strings.Split(ipString, ",")
-	outputString := ""
+	var outputString strings.Builder
 	for _, ip := range ipList {
-		outputString += fmt.Sprintf("allow %s;\n", ip)
+		outputString.WriteString(fmt.Sprintf("allow %s;\n", ip))
 	}
-	outputString += "deny all;"
+	outputString.WriteString("deny all;")
 	if !config.GetMythicEnv().GetBool("nginx_use_volume") {
 		ipFilePath := filepath.Join(utils.GetCwdFromExe(), "nginx-docker", "config", "blockips.conf")
 		if err := os.MkdirAll(filepath.Dir(ipFilePath), 0755); err != nil {
 			log.Fatalf("[-] Failed to create nginx-docker/config directory for block list file: %v\n", err)
 		}
-		if err := os.WriteFile(ipFilePath, []byte(outputString), 0600); err != nil {
+		if err := os.WriteFile(ipFilePath, []byte(outputString.String()), 0600); err != nil {
 			log.Fatalf("[-] Failed to write out block list file: %v\n", err)
 		}
 	} else {
-		err := moveStringToVolume("mythic_nginx", "mythic_nginx_volume_config", "blockips.conf", "blockips.conf", outputString)
+		err := moveStringToVolume("mythic_nginx", "mythic_nginx_volume_config", "blockips.conf", "blockips.conf", outputString.String())
 		if err != nil {
 			log.Fatalf("[-] Failed to write out block list file: %v\n", err)
 		}

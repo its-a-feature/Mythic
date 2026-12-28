@@ -4,7 +4,7 @@ CanonifyURLs=true
 languageCode = "en-US"
 defaultContentLanguage = "en"
 
-title = "Mythic Agent Documentation"
+title = "Mythic Installed Service Documentation"
 theme = "hugo-theme-learn"
 themesdir = "themes"
 metaDataFormat = "yaml"
@@ -12,7 +12,7 @@ defaultContentLanguageInSubdir= true
 
 [params]
   editURL = ""
-  description = "Mythic Agent Documentation"
+  description = "Mythic Installed Service Documentation"
   author = ""
   showVisitedLinks = true
   disableBreadcrumb = false
@@ -27,7 +27,7 @@ home = [ "HTML", "RSS", "JSON"]
 
 [Languages]
 [Languages.en]
-title = "Mythic Agent Documentation"
+title = "Mythic Installed Service Documentation"
 weight = 1
 languageName = "English"
 

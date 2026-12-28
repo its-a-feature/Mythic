@@ -552,10 +552,8 @@ func payloadTypeSync(in PayloadTypeSyncMessage) error {
 		translationContainer := databaseStructs.Translationcontainer{
 			Name: in.PayloadType.TranslationContainerName,
 		}
-		if err := database.DB.Get(&translationContainer, `SELECT id FROM translationcontainer WHERE "name"=$1`, translationContainer.Name); err != nil {
-			logging.LogError(err, "Failed to find corresponding translation container for payload type")
-			go SendAllOperationsMessage(fmt.Sprintf("Failed to find translation container, %s, for %s", translationContainer.Name, payloadtype.Name), 0, "", database.MESSAGE_LEVEL_INFO, true)
-		} else {
+		err = database.DB.Get(&translationContainer, `SELECT id FROM translationcontainer WHERE "name"=$1`, translationContainer.Name)
+		if err == nil {
 			if !payloadtype.TranslationContainerID.Valid || payloadtype.TranslationContainerID.Int64 != int64(translationContainer.ID) {
 				if _, err = database.DB.Exec(`UPDATE payloadtype SET translation_container_id=$1 WHERE id=$2`, translationContainer.ID, payloadtype.ID); err != nil {
 					logging.LogError(err, "Failed to associate translation container with payload type")

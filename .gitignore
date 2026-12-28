@@ -35,7 +35,9 @@ C2_profiles/
 Payload_Types/
 InstalledServices/
 Docker_Templates/
-documentation-docker/content/
+documentation-docker/content/*
+!documentation-docker/content/_index.md
+!documentation-docker/content/file-editor-response.md
 documentation-docker/public/
 display_output.txt
 full_attack.json

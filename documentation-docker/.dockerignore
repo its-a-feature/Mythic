@@ -3,6 +3,7 @@
 .hugo_build.lock
 public/
 resources/
+content/.legacy-sections/
 **/.git/
 **/.github/
 **/node_modules/

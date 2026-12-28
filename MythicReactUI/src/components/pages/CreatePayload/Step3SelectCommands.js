@@ -384,7 +384,7 @@ function CommandTransferSelect(props) {
                                     <div style={{display: "flex", alignItems: "center", justifyContent: "space-between"}}>
                                         {value}
                                         <MythicActionButton iconOnly appearance="raised" colorMode="hover" tone="info" size="small" onClick={(e) => e.stopPropagation()}
-                                                href={"/docs/agents/" + props.payload_type + "/commands/" + value}
+                                                href={"/docs/" + props.payload_type.toLowerCase() + "/commands/" + value + "/"}
                                                 style={{marginLeft: "10px", float: "right"}} target="_blank">
                                             <MenuBookIcon fontSize="small"/>
                                         </MythicActionButton>
