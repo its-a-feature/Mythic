@@ -50,6 +50,8 @@ import DifferenceIcon from '@mui/icons-material/Difference';
 import {Dropdown, DropdownMenuItem, DropdownNestedMenuItem} from "../../MythicComponents/MythicNestedMenus";
 import {MythicStatusChip} from "../../MythicComponents/MythicStatusChip";
 import {SquareChip} from "../../MythicComponents/MythicChip";
+import PublicIcon from "@mui/icons-material/Public";
+import {HostFileDialog} from "./HostFileDialog";
 
 const payloadMenuItemClass = (tone = "info") => {
     return `mythic-response-action-menu-item mythic-action-tone-hover mythic-tone-${tone === "danger" ? "error" : tone}`;
@@ -126,6 +128,7 @@ export function PayloadsTableRow(props){
     const [openGenerateSampleMessageDialog, setOpenGenerateSampleMessageDialog] = React.useState(false);
     const [openEditPayloadConfigDialog, setOpenEditPayloadConfigDialog] = React.useState(false);
     const [openComparePayloadsDialog, setOpenComparePayloadsDialog] = React.useState(false);
+    const [openHostDialog, setOpenHostDialog] = React.useState(false);
     const dropdownAnchorRef = useRef(null);
     const [triggerRebuild] = useMutation(rebuildPayloadMutation, {
       onCompleted: (data) => {
@@ -140,7 +143,6 @@ export function PayloadsTableRow(props){
         snackActions.error("Failed to trigger rebuild: " + data);
       }
     });
-    
     const [exportConfig] = useLazyQuery(exportPayloadConfigQuery, {
       fetchPolicy: "no-cache",
       onCompleted: (data) => {
@@ -212,6 +214,15 @@ export function PayloadsTableRow(props){
                 event.preventDefault();
                 event.stopPropagation();
                 setOpenComparePayloadsDialog(true);
+            }
+        },
+        {
+            name: "Host Through C2", type: "item", tone: "info",
+            icon: <PublicIcon />,
+            click: ({event}) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setOpenHostDialog(true);
             }
         },
         {type: "divider", name: "payload-status-divider"},
@@ -520,6 +531,14 @@ export function PayloadsTableRow(props){
                     "Mark payload as not deleted so you can get callbacks, but does not recreate the payload on disk"}
                     acceptText={props.deleted? "Restore" : "Remove"}
                     acceptColor={props.deleted? "success": "error"}/>
+                }
+                {openHostDialog &&
+                    <MythicDialog fullWidth={true} maxWidth="md" open={openHostDialog}
+                                  onClose={()=>{setOpenHostDialog(false);}}
+                                  innerDialog={<HostFileDialog file_uuid={props.filemetum.agent_file_id}
+                                                               file_name={b64DecodeUnicode(props.filemetum.filename_text)}
+                                                               onClose={()=>{setOpenHostDialog(false);}} />}
+                    />
                 }
                 </MythicStyledTableCell>
                 <MythicStyledTableCell>

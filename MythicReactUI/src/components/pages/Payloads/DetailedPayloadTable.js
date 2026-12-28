@@ -602,21 +602,22 @@ function DetailedPayloadInnerTable(props){
                         <TableCell>Creation Time</TableCell>
                         <TableCell>{toLocalTime(data.payload[0].creation_time, me?.user?.view_utc_time)}</TableCell>
                     </TableRow>
-                    { data.payload[0].filemetum ? (
+                    { data.payload[0].filemetum &&
                         <TableRow key={'filename_text'} hover>
                             <TableCell>Filename</TableCell>
                             <TableCell>{b64DecodeUnicode(data.payload[0].filemetum.filename_text)}</TableCell>
                         </TableRow>
-                        
-                    ) : null }
+                    }
 
                     <TableRow hover>
-                        <TableCell>Download URL</TableCell>
+                        <TableCell>
+                            Browser Download URL
+                        </TableCell>
                         <TableCell style={{display: "flex", alignItems: "center"}}>
                             <FileDownloadLinkWithAuth style={{wordBreak: "break-all"}} color="textPrimary" underline="always" href={"/direct/download/" + data.payload[0].filemetum.agent_file_id}>
                                 {window.location.origin + "/direct/download/" + data.payload[0].filemetum.agent_file_id}
                             </FileDownloadLinkWithAuth>
-                            <MythicStyledTooltip title={"Host Payload Through C2"} >
+                            <MythicStyledTooltip title={"Host Payload Through C2"} tooltipStyle={{marginLeft: "0.5rem"}}>
                                 <MythicActionButton iconOnly
                                     appearance="raised" colorMode="always" tone="info"
                                     size="small"

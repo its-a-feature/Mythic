@@ -6,7 +6,6 @@ import { snackActions } from '../../utilities/Snackbar';
 import MythicTextField from "../../MythicComponents/MythicTextField";
 import MenuItem from '@mui/material/MenuItem';
 import FormControl from '@mui/material/FormControl';
-import Select from '@mui/material/Select';
 import InputLabel from '@mui/material/InputLabel';
 import Switch from '@mui/material/Switch';
 import Box from '@mui/material/Box';
@@ -37,6 +36,7 @@ import {
     MythicFormField,
     MythicFormActionRow
 } from "../../MythicComponents/MythicDialogLayout";
+import {MythicToolbarSelect} from "../../MythicComponents/MythicTableToolbar";
 
 const hostFileMutation = gql`
 mutation hostFileMutation($c2_id: Int!, $file_uuid: String!, $host_url: String!, $alert_on_download: Boolean) {
@@ -390,19 +390,19 @@ export function HostFileDialog(props) {
                 <MythicDialogGrid>
                     <MythicFormField label="C2 Profile" description="Select a running egress profile to serve this file." required>
                         <FormControl fullWidth size="small">
-                            <InputLabel id="host-file-c2-profile-label">C2 Profile</InputLabel>
-                            <Select
+                            <MythicToolbarSelect
                                 labelId="host-file-c2-profile-label"
+                                variant={"outlined"}
+                                size={"full"}
                                 id="host-file-c2-profile"
                                 value={selectedC2Profile.id || ""}
-                                label="C2 Profile"
                                 onChange={handleChange}
                                 disabled={isEditMode}
                             >
                                 {selectableC2Profiles.map( (opt) => (
                                     <MenuItem value={opt.id} key={opt.id}>{opt.name}</MenuItem>
                                 ) )}
-                            </Select>
+                            </MythicToolbarSelect>
                         </FormControl>
                     </MythicFormField>
                     <MythicFormField label="Hosting URL Path" description="Path must start with /" required>
@@ -412,6 +412,7 @@ export function HostFileDialog(props) {
                             onChange={onChangeHostURL}
                             requiredValue={true}
                             name="Hosting URL Path"
+                            autoFocus={true}
                             showLabel={false}
                             marginTop="0px"
                             marginBottom="0px"
@@ -419,13 +420,11 @@ export function HostFileDialog(props) {
                     </MythicFormField>
                 </MythicDialogGrid>
             </MythicDialogSection>
-            <MythicDialogSection title="Download Alerts">
-                <MythicFormActionRow
-                    label="Download Alert"
-                    description="Send an alert when the hosted file is downloaded."
-                    control={<Switch color={"success"} onChange={onChangeAlert} checked={alertOnDownload} />}
-                />
-            </MythicDialogSection>
+            <MythicFormActionRow
+                label="Download Alert"
+                description="Send an alert when the hosted file is downloaded."
+                control={<Switch color={"success"} onChange={onChangeAlert} checked={alertOnDownload} />}
+            />
             <MythicDialogSection title="Hosted Locations">
                 <HostedFileLocationsTable
                     hostedFiles={hostedFiles}

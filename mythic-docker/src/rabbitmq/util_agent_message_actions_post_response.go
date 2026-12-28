@@ -982,7 +982,7 @@ func handleAgentMessagePostResponse(incoming *map[string]interface{}, uUIDInfo *
 		_, err = database.DB.NamedExec(`UPDATE filemeta SET
 			host=:host, is_screenshot=:is_screenshot, 
 			full_remote_path=:full_remote_path, complete=:complete, md5=:md5, sha1=:sha1,
-			filename=:filename, total_chunks=:total_chunks, chunk_size=:chunk_size, size=:size,
+			filename=:filename, total_chunks=:total_chunks, chunks_received=GREATEST(chunks_received, :chunks_received), chunk_size=:chunk_size, size=:size,
 			total_size=:total_size, size_received=:size_received, transfer_type=:transfer_type
 			WHERE id=:id`, fileMeta)
 		if err != nil {
