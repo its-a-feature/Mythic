@@ -1,12 +1,10 @@
 package webcontroller
 
 import (
-	"fmt"
 	"net/http"
 
 	"github.com/its-a-feature/Mythic/authentication"
 	"github.com/its-a-feature/Mythic/database"
-	"github.com/its-a-feature/Mythic/utils"
 
 	"github.com/gin-gonic/gin"
 	databaseStructs "github.com/its-a-feature/Mythic/database/structs"
@@ -55,35 +53,13 @@ func UpdateGlobalSettingsWebhook(c *gin.Context) {
 		})
 		return
 	}
-	for key, value := range input.Input.Settings {
-		switch key {
-		case "server_config":
-			mapValue, ok := value.(map[string]interface{})
-			if !ok {
-				logging.LogError(nil, "failed to get server config")
-				continue
-			}
-			mapValue["version"] = utils.MythicConfig.ServerVersion
-			if _, ok := mapValue["allow_invite_links"]; ok {
-				utils.MythicConfig.MythicServerAllowInviteLinks = mapValue["allow_invite_links"].(bool)
-			}
-			if _, ok := mapValue["allow_webhooks_on_new_callbacks"]; ok {
-				utils.MythicConfig.MythicServerAllowWebhooksOnNewCallbacks = mapValue["allow_webhooks_on_new_callbacks"].(bool)
-			}
-			if _, ok := mapValue["debug_agent_message"]; ok {
-				utils.MythicConfig.DebugAgentMessage = mapValue["debug_agent_message"].(bool)
-			}
-			err = database.SetGlobalSetting(key, mapValue, operatorOperation.CurrentOperator.ID)
-		default:
-			err = database.SetGlobalSetting(key, value, operatorOperation.CurrentOperator.ID)
-		}
-		if err != nil {
-			c.JSON(http.StatusOK, UpdateGlobalSettingsResponse{
-				Status: "error",
-				Error:  fmt.Sprintf("failed to set value: %v", err),
-			})
-			return
-		}
+	err = database.UpdateGlobalSettings(c.Request.Context(), input.Input.Settings, operatorOperation.CurrentOperator.ID)
+	if err != nil {
+		c.JSON(http.StatusOK, UpdateGlobalSettingsResponse{
+			Status: "error",
+			Error:  err.Error(),
+		})
+		return
 	}
 	c.JSON(http.StatusOK, UpdateGlobalSettingsResponse{
 		Status: "success",

@@ -342,8 +342,8 @@ func MythicRPCCallbackCreate(input MythicRPCCallbackCreateMessage, authContext R
 
 	}
 	addCommandAugmentsToCallback(callback.ID, payload.Os, payload.Payloadtype.Name, callback.OperatorID, authContext)
-	operationsMsg := fmt.Sprintf("New Callback (%d) %s@%s with pid %d", callback.DisplayID, callback.User, callback.Host, callback.PID)
-	go SendAllOperationsMessage(operationsMsg, callback.OperationID, "", database.MESSAGE_LEVEL_INFO, false)
+	operationsMsg := database.FormatNewCallbackMessage(&callback)
+	go SendAllOperationsMessage(operationsMsg, callback.OperationID, payload.UuID, database.MESSAGE_LEVEL_INFO, false)
 	// prep data to send for log messages and webhook messages
 	webhookData := NewCallbackWebhookData{
 		User:                 callback.User,
@@ -365,7 +365,7 @@ func MythicRPCCallbackCreate(input MythicRPCCallbackCreateMessage, authContext R
 		Cwd:                  callback.Cwd,
 		ImpersonationContext: callback.ImpersonationContext,
 	}
-	webhookMapData := map[string]interface{}{}
+	webhookMapData := map[string]any{}
 	err = mapstructure.Decode(webhookData, &webhookMapData)
 	if err != nil {
 		logging.LogError(err, "Failed to convert struct to map for sending callback webhook")

@@ -148,6 +148,7 @@ func Initialize() {
 	}
 	initializeMitreAttack()
 	setGlobalSettings()
+	initializeNotificationSettings()
 	logging.LogInfo("Database Initialized")
 }
 

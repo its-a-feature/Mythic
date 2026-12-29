@@ -98,8 +98,9 @@ func TestAuthorizationIntegration(t *testing.T) {
 	if _, err = db.Exec(`UPDATE operator SET current_operation_id=$2 WHERE id=$1`, ownerID, otherOperation); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = migrate.ExecVersion(db.DB, "postgres", migrations, migrate.Up, 3003028); err != nil {
-		t.Fatal("authorization migration:", err)
+	// The fixture loads the checkout's generated metadata against its current schema.
+	if _, err = migrate.Exec(db.DB, "postgres", migrations, migrate.Up); err != nil {
+		t.Fatal("remaining migrations:", err)
 	}
 	var active bool
 	// New credentials require an operation and concrete grants at the DB
@@ -593,10 +594,14 @@ func TestAuthorizationIntegration(t *testing.T) {
 				t.Fatalf("batch repeated a target lookup: calls=%d initial=%d err=%v", calls, initialCalls, err)
 			}
 		} else {
-			result = query(token, fmt.Sprintf(`mutation{chatUpdateChannel(channel_id:%d,muted:true){status}}`, aiChannelID))
+			result = query(token, fmt.Sprintf(`mutation{chatUpdateChannel(channel_id:%d,muted:true){status error}}`, aiChannelID))
 			encoded, _ := json.Marshal(result)
 			if result["errors"] != nil || !bytes.Contains(encoded, []byte(`"status":"success"`)) {
 				t.Fatalf("read-only personal chat preference required write grant: %s", encoded)
+			}
+			var muted bool
+			if err := db.Get(&muted, `SELECT muted FROM chat_read_state WHERE channel_id=$1 AND operator_id=$2`, aiChannelID, ownerID); err != nil || !muted {
+				t.Fatalf("read-only personal chat preference was not saved: muted=%t err=%v", muted, err)
 			}
 		}
 	}
@@ -611,14 +616,23 @@ func TestAuthorizationIntegration(t *testing.T) {
 				t.Fatalf("channel update failed: %s", encoded)
 			}
 		}
-		update("muted:false")
+		update("muted:true")
 		if _, err := db.Exec(`UPDATE chat_channel SET ai_metadata='{"source":"container"}' WHERE id=$1`, aiChannelID); err != nil {
 			t.Fatal(err)
 		}
-		update("locked:true")
+		update("locked:true,muted:false")
 		var source string
 		if err := db.Get(&source, `SELECT ai_metadata->>'source' FROM chat_channel WHERE id=$1 AND locked AND locked_by=$2`, aiChannelID, ownerID); err != nil || source != "container" {
 			t.Fatalf("lock update lost channel metadata: source=%q err=%v", source, err)
+		}
+		result := query(aiWriter, fmt.Sprintf(`mutation{chatUpdateChannel(channel_id:%d,name:"",muted:true){status error}}`, aiChannelID))
+		encoded, _ := json.Marshal(result)
+		if result["errors"] != nil || !bytes.Contains(encoded, []byte(`"error":"channel name is required"`)) {
+			t.Fatalf("mixed update should reject an invalid channel name: %s", encoded)
+		}
+		var muted bool
+		if err := db.Get(&muted, `SELECT muted FROM chat_read_state WHERE channel_id=$1 AND operator_id=$2`, aiChannelID, ownerID); err != nil || muted {
+			t.Fatalf("rejected channel update changed mute preference: muted=%t err=%v", muted, err)
 		}
 
 		if _, err := db.Exec(`UPDATE chat_read_state SET last_read_message_id=$3 WHERE channel_id=$1 AND operator_id=$2`,

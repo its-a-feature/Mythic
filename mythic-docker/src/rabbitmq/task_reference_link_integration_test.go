@@ -81,7 +81,7 @@ func TestTaskReferenceLinkPostgres(t *testing.T) {
 		OperationID:         1,
 		EventStepInstanceID: 1,
 		APITokensID:         1,
-		SourceScopes:        []string{authorization.SCOPE_TASK_WRITE, authorization.SCOPE_CALLBACK_READ, authorization.SCOPE_PAYLOAD_WRITE},
+		SourceScopes:        []string{authorization.SCOPE_TASK_WRITE, authorization.SCOPE_CALLBACK_READ, authorization.SCOPE_PAYLOAD_READ, authorization.SCOPE_PAYLOAD_WRITE},
 	}
 	for _, tc := range []struct {
 		name, raw                    string

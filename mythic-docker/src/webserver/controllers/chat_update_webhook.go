@@ -153,14 +153,11 @@ func UpdateChatChannelWebhook(c *gin.Context) {
 		if !validateRequiredScopeForChat(c, chatScopeForChannel(channel, false)) {
 			return
 		}
-		_, err = database.DB.ExecContext(ctx, `INSERT INTO chat_read_state
-		(operation_id, channel_id, operator_id, muted)
-		VALUES ($1, $2, $3, $4)
-		ON CONFLICT (operator_id, channel_id) DO UPDATE
-		SET muted=excluded.muted`, operationID, channel.ID, operatorID, *update.Muted)
-		if err != nil {
-			logging.LogError(err, "Failed to update chat mute state")
-			c.JSON(http.StatusOK, ChatActionResponse{Status: "error", Error: err.Error()})
+		if update.Name == nil && update.Description == nil && update.Archived == nil &&
+			update.Locked == nil && update.ChatModel == nil && update.AIMetadata == nil && update.APITokenID == nil {
+			if updateChatChannelMuted(c, operationID, channel.ID, operatorID, *update.Muted) {
+				c.JSON(http.StatusOK, ChatActionResponse{Status: "success", ID: channel.ID, ChannelID: channel.ID})
+			}
 			return
 		}
 	}
@@ -270,6 +267,15 @@ func UpdateChatChannelWebhook(c *gin.Context) {
 			query += " AND locked_by=:operator_id"
 			params["operator_id"] = operatorID
 		}
+		if update.Muted != nil {
+			// Apply both changes together, and only mute if the channel update matched.
+			query = `WITH updated_channel AS (` + query + ` RETURNING id)
+				INSERT INTO chat_read_state (operation_id, channel_id, operator_id, muted)
+				SELECT :operation_id, id, :operator_id, :muted FROM updated_channel
+				ON CONFLICT (operator_id, channel_id) DO UPDATE SET muted=excluded.muted`
+			params["operator_id"] = operatorID
+			params["muted"] = *update.Muted
+		}
 		result, err := database.DB.NamedExecContext(ctx, query, params)
 		if err != nil {
 			logging.LogError(err, "Failed to update chat channel")
@@ -282,11 +288,27 @@ func UpdateChatChannelWebhook(c *gin.Context) {
 				return
 			}
 		}
+	} else if update.Muted != nil && !updateChatChannelMuted(c, operationID, channel.ID, operatorID, *update.Muted) {
+		return
 	}
 	if archived || tokenChanged {
 		expireGeneratedChatAPITokensForChannel(channel.ID)
 	}
 	c.JSON(http.StatusOK, ChatActionResponse{Status: "success", ID: channel.ID, ChannelID: channel.ID})
+}
+
+func updateChatChannelMuted(c *gin.Context, operationID, channelID, operatorID int, muted bool) bool {
+	_, err := database.DB.ExecContext(c.Request.Context(), `INSERT INTO chat_read_state
+		(operation_id, channel_id, operator_id, muted)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (operator_id, channel_id) DO UPDATE
+		SET muted=excluded.muted`, operationID, channelID, operatorID, muted)
+	if err != nil {
+		logging.LogError(err, "Failed to update chat mute state")
+		c.JSON(http.StatusOK, ChatActionResponse{Status: "error", Error: err.Error()})
+		return false
+	}
+	return true
 }
 
 func EditChatMessageWebhook(c *gin.Context) {
@@ -758,9 +780,9 @@ func getChatInputResponseTarget(ctx context.Context, messageID, operationID int)
 			ch.archived "channel.archived", ch.locked "channel.locked", ch.locked_by "channel.locked_by",
 			ch.chat_model "channel.chat_model", ch.ai_metadata "channel.ai_metadata",
 			ch.apitokens_id "channel.apitokens_id",
-			dispatch.request_id "request.id",
-			dispatch.request_message_id "request.request_message_id",
-			dispatch.request_status "request.status",
+			COALESCE(dispatch.request_id, 0) "request.id",
+			COALESCE(dispatch.request_message_id, 0) "request.request_message_id",
+			COALESCE(dispatch.request_status, '') "request.status",
 			COALESCE(dispatch.container_id, 0) "container.id",
 			COALESCE(dispatch.container_name, '') "container.name",
 			COALESCE(dispatch.container_running, false) "container.container_running",

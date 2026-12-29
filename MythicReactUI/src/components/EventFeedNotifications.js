@@ -1,4 +1,4 @@
-import React, {useEffect} from 'react';
+import React from 'react';
 import {gql, useSubscription} from '@apollo/client';
 import {snackActions} from './utilities/Snackbar';
 import {getSkewedNow} from "./utilities/Time";
@@ -23,8 +23,7 @@ const subscribe_payloads = gql`
   `;
 
 export function EventFeedNotifications() {
-    const [fromNow, setFromNow] = React.useState(getSkewedNow().toISOString());
-    //const fromNow = React.useRef(  );
+    const [fromNow] = React.useState(() => getSkewedNow().toISOString());
     useSubscription(subscribe_payloads, {
         variables: {fromNow: fromNow },
         fetchPolicy: "no-cache",
@@ -56,7 +55,7 @@ export function EventFeedNotifications() {
                         snackActions.warning(data.data.operationeventlog_stream[0].message, {autoClose: 3000});
                     } else {
                         snackActions.info(
-                            <div style={{width: "100%"}}>{data.data.operationeventlog_stream[0].message}</div>,
+                            <div className="w-full whitespace-pre-wrap wrap-anywhere">{data.data.operationeventlog_stream[0].message}</div>,
                             {autoClose: 3000});
                     }
 

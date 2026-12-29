@@ -7,10 +7,12 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"time"
 
+	authz "github.com/its-a-feature/Mythic/authorization"
 	"github.com/mitchellh/mapstructure"
 
 	"github.com/google/uuid"
@@ -398,7 +400,7 @@ func processAgentMessageContent(agentMessageInput *AgentMessageRawInput, uuidInf
 			if err == nil {
 				instanceResponse.NewCallbackUUID, _ = response["id"].(string)
 			} else {
-				go SendAllOperationsMessage(err.Error(), uuidInfo.OperationID, "agent_message_bad_checkin", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+				go SendAgentMessageError(err.Error(), uuidInfo.OperationID, "agent_message_checkin")
 			}
 		}
 	case "get_tasking":
@@ -414,7 +416,7 @@ func processAgentMessageContent(agentMessageInput *AgentMessageRawInput, uuidInf
 			}
 			delete(decryptedMessage, "get_delegate_tasks")
 			if err != nil {
-				go SendAllOperationsMessage(err.Error(), uuidInfo.OperationID, "agent_message_bad_get_tasking", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+				go SendAgentMessageError(err.Error(), uuidInfo.OperationID, "agent_message_get_tasking")
 			}
 		}
 	case "post_response":
@@ -427,14 +429,14 @@ func processAgentMessageContent(agentMessageInput *AgentMessageRawInput, uuidInf
 			response, err = handleAgentMessageUpdateInfo(&decryptedMessage, uuidInfo, agentMessageInput.RemoteIP)
 			instanceResponse.OuterUuid = uuidInfo.UUID // this is what our message UUID was coming into this parsing
 			if err != nil {
-				go SendAllOperationsMessage(err.Error(), uuidInfo.OperationID, "agent_message_bad_update_info", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+				go SendAgentMessageError(err.Error(), uuidInfo.OperationID, "agent_message_update_info")
 			}
 		}
 	case "staging_rsa":
 		{
 			response, err = handleAgentMessageStagingRSA(&decryptedMessage, uuidInfo)
 			if err != nil {
-				go SendAllOperationsMessage(err.Error(), uuidInfo.OperationID, "agent_message_bad_staging", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+				go SendAgentMessageError(err.Error(), uuidInfo.OperationID, "agent_message_staging")
 			}
 			/*
 				if err == nil {
@@ -447,7 +449,7 @@ func processAgentMessageContent(agentMessageInput *AgentMessageRawInput, uuidInf
 			finalBytes, err := handleAgentMessageStagingTranslation(&decryptedMessage, uuidInfo)
 			if err != nil {
 				logging.LogError(err, "Failed to handle translation staging function")
-				go SendAllOperationsMessage(err.Error(), uuidInfo.OperationID, "agent_message_bad_staging", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+				go SendAgentMessageError(err.Error(), uuidInfo.OperationID, "agent_message_staging_translation")
 				instanceResponse.Err = err
 				return response
 			}
@@ -458,16 +460,17 @@ func processAgentMessageContent(agentMessageInput *AgentMessageRawInput, uuidInf
 		{
 			logging.LogError(nil, "Unknown action in message from agent", "action", decryptedMessage["action"])
 			err = errors.New("unknown action in message from agent")
-			go SendAllOperationsMessage(err.Error(), uuidInfo.OperationID, "agent_message_bad_staging", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+			go SendAgentMessageError(err.Error(), uuidInfo.OperationID, "agent_message_action")
 		}
 	}
+	// error back out here to the MythicRPCHandleAgentJson
 	if err != nil && agentMessageInput.C2Profile == "MythicRPC" {
 		logging.LogError(err, "Failed to process message from Mythic")
 		instanceResponse.Err = err
 		return response
 	}
 	if response == nil {
-		response = map[string]interface{}{
+		response = map[string]any{
 			"status": "error",
 		}
 		if err != nil {
@@ -477,13 +480,13 @@ func processAgentMessageContent(agentMessageInput *AgentMessageRawInput, uuidInf
 	//logging.LogInfo("decrypted message after post response", "decrypted", decryptedMessage)
 	if _, ok := decryptedMessage[CALLBACK_MESSAGE_KEY_RESPONSES]; ok && uuidInfo.UUIDType == UUIDTYPECALLBACK {
 		// this means we got response data outside the post_response key, so handle it
-		if postResponseMap, postResponseMapErr := handleAgentMessagePostResponse(&decryptedMessage, uuidInfo); postResponseMapErr != nil {
+		postResponseMap, postResponseMapErr := handleAgentMessagePostResponse(&decryptedMessage, uuidInfo)
+		if postResponseMapErr != nil {
+			go SendAgentMessageError(postResponseMapErr.Error(), uuidInfo.OperationID, "agent_message_responses")
 			logging.LogError(postResponseMapErr, "Failed to process 'responses' key in non-standard action")
 			response["status"] = "error"
 		} else {
-			for key, val := range postResponseMap {
-				response[key] = val
-			}
+			maps.Copy(response, postResponseMap)
 		}
 	}
 
@@ -495,8 +498,10 @@ func processAgentMessageContent(agentMessageInput *AgentMessageRawInput, uuidInf
 	if _, ok := decryptedMessage[CALLBACK_MESSAGE_KEY_EDGES]; ok {
 		// this means we have some sort of add/remove announcement
 		edges := []agentMessagePostResponseEdges{}
-		if err := mapstructure.Decode(decryptedMessage[CALLBACK_MESSAGE_KEY_EDGES], &edges); err != nil {
+		err = mapstructure.Decode(decryptedMessage[CALLBACK_MESSAGE_KEY_EDGES], &edges)
+		if err != nil {
 			logging.LogError(err, "Failed to process out edge information")
+			go SendAgentMessageError(err.Error(), uuidInfo.OperationID, "agent_message_edges")
 		} else {
 			go handleAgentMessagePostResponseEdges(uuidInfo, &edges)
 		}
@@ -504,8 +509,10 @@ func processAgentMessageContent(agentMessageInput *AgentMessageRawInput, uuidInf
 	if _, ok := decryptedMessage[CALLBACK_MESSAGE_KEY_DELEGATES]; ok {
 		// this means we have some delegate messages to process recursively
 		delegates := []delegateMessage{}
-		if err := mapstructure.Decode(decryptedMessage[CALLBACK_MESSAGE_KEY_DELEGATES], &delegates); err != nil {
+		err = mapstructure.Decode(decryptedMessage[CALLBACK_MESSAGE_KEY_DELEGATES], &delegates)
+		if err != nil {
 			logging.LogError(err, "Failed to parse delegate messages")
+			go SendAgentMessageError(err.Error(), uuidInfo.OperationID, "agent_message_delegates")
 		} else {
 			for _, delegate := range delegates {
 				if utils.MythicConfig.DebugAgentMessage {
@@ -550,8 +557,10 @@ func processAgentMessageContent(agentMessageInput *AgentMessageRawInput, uuidInf
 	}
 	if _, ok := decryptedMessage[CALLBACK_MESSAGE_KEY_ALERTS]; ok {
 		alerts := []agentMessagePostResponseAlert{}
-		if err := mapstructure.Decode(decryptedMessage[CALLBACK_MESSAGE_KEY_ALERTS], &alerts); err != nil {
+		err = mapstructure.Decode(decryptedMessage[CALLBACK_MESSAGE_KEY_ALERTS], &alerts)
+		if err != nil {
 			logging.LogError(err, "Failed to parse alert messages")
+			go SendAgentMessageError(err.Error(), uuidInfo.OperationID, "agent_message_alerts")
 		} else {
 			go handleAgentMessagePostResponseAlerts(uuidInfo.OperationID, uuidInfo.CallbackID, uuidInfo.CallbackDisplayID, &alerts)
 		}
@@ -559,8 +568,10 @@ func processAgentMessageContent(agentMessageInput *AgentMessageRawInput, uuidInf
 	if _, ok := decryptedMessage[CALLBACK_PORT_TYPE_SOCKS]; ok {
 		socksMessages := []proxyFromAgentMessage{}
 		//logging.LogDebug("got socks data from agent", "data", decryptedMessage[CALLBACK_PORT_TYPE_SOCKS])
-		if err = mapstructure.Decode(decryptedMessage[CALLBACK_PORT_TYPE_SOCKS], &socksMessages); err != nil {
+		err = mapstructure.Decode(decryptedMessage[CALLBACK_PORT_TYPE_SOCKS], &socksMessages)
+		if err != nil {
 			logging.LogError(err, "Failed to convert agent socks message to proxyFromAgentMessage struct")
+			go SendAgentMessageError(err.Error(), uuidInfo.OperationID, "agent_message_socks")
 		} else {
 			//logging.LogDebug("got socks data from agent mapped into struct", "data", socksMessages)
 			proxyPorts.SendDataToCallbackIdPortType(uuidInfo.CallbackID, uuidInfo.OperationID, CALLBACK_PORT_TYPE_SOCKS, socksMessages)
@@ -568,8 +579,10 @@ func processAgentMessageContent(agentMessageInput *AgentMessageRawInput, uuidInf
 	}
 	if _, ok := decryptedMessage[CALLBACK_PORT_TYPE_RPORTFWD]; ok {
 		rpfwdMessages := []proxyFromAgentMessage{}
-		if err = mapstructure.Decode(decryptedMessage[CALLBACK_PORT_TYPE_RPORTFWD], &rpfwdMessages); err != nil {
-			logging.LogError(err, "Failed to convert agent socks message to proxyFromAgentMessage struct")
+		err = mapstructure.Decode(decryptedMessage[CALLBACK_PORT_TYPE_RPORTFWD], &rpfwdMessages)
+		if err != nil {
+			logging.LogError(err, "Failed to convert agent rpfwd message to proxyFromAgentMessage struct")
+			go SendAgentMessageError(err.Error(), uuidInfo.OperationID, "agent_message_rpfwd")
 		} else {
 			//logging.LogDebug("got rpfwd data from agent mapped into struct", "data", socksMessages)
 			proxyPorts.SendDataToCallbackIdPortType(uuidInfo.CallbackID, uuidInfo.OperationID, CALLBACK_PORT_TYPE_RPORTFWD, rpfwdMessages)
@@ -577,8 +590,10 @@ func processAgentMessageContent(agentMessageInput *AgentMessageRawInput, uuidInf
 	}
 	if _, ok := decryptedMessage[CALLBACK_PORT_TYPE_INTERACTIVE]; ok {
 		interactiveMessages := []agentMessagePostResponseInteractive{}
-		if err = mapstructure.Decode(decryptedMessage[CALLBACK_PORT_TYPE_INTERACTIVE], &interactiveMessages); err != nil {
+		err = mapstructure.Decode(decryptedMessage[CALLBACK_PORT_TYPE_INTERACTIVE], &interactiveMessages)
+		if err != nil {
 			logging.LogError(err, "Failed to convert agent interactive message to agentMessagePostResponseInteractive")
+			go SendAgentMessageError(err.Error(), uuidInfo.OperationID, "agent_message_interactive")
 		} else {
 			proxyPorts.SendInteractiveDataToCallbackIdPortType(uuidInfo.CallbackID, uuidInfo.OperationID, CALLBACK_PORT_TYPE_INTERACTIVE, interactiveMessages)
 		}
@@ -592,7 +607,8 @@ func processAgentMessageContent(agentMessageInput *AgentMessageRawInput, uuidInf
 		response["delegates"] = delegateResponses
 	}
 	// get first order proxy data not for delegate callbacks
-	if proxyData, err := proxyPorts.GetDataForCallbackIdAllTypes(uuidInfo.CallbackID); err != nil {
+	proxyData, err := proxyPorts.GetDataForCallbackIdAllTypes(uuidInfo.CallbackID)
+	if err != nil {
 		logging.LogError(err, "Failed to get proxy data")
 	} else {
 		proxyData.AddToResponse(response)
@@ -655,7 +671,7 @@ func recursiveProcessAgentMessage(agentMessageInput *AgentMessageRawInput) recur
 				errorMessage += fmt.Sprintf("message: %s\n", string(*agentMessageInput.Base64Message))
 				errorMessage += fmt.Sprintf("Connection from %s via %s\n", agentMessageInput.RemoteIP, agentMessageInput.C2Profile)
 				logging.LogError(err, "Failed to base64 decode agent message")
-				go SendAllOperationsMessage(errorMessage, 0, "agent_message_base64", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+				go SendAgentMessageError(errorMessage, 0, "agent_message_base64")
 				instanceResponse.Err = err
 				return instanceResponse
 			}
@@ -666,7 +682,7 @@ func recursiveProcessAgentMessage(agentMessageInput *AgentMessageRawInput) recur
 		errorMessage := fmt.Sprintf("Failed to get message from %s profile\n", agentMessageInput.C2Profile)
 		errorMessage += fmt.Sprintf("Connection from %s via %s\n", agentMessageInput.RemoteIP, agentMessageInput.C2Profile)
 		logging.LogError(err, "Failed to get agent message")
-		go SendAllOperationsMessage(errorMessage, 0, "agent_message_base64", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		go SendAgentMessageError(errorMessage, 0, "agent_message_base64")
 		instanceResponse.Err = err
 		return instanceResponse
 	}
@@ -680,36 +696,36 @@ func recursiveProcessAgentMessage(agentMessageInput *AgentMessageRawInput) recur
 			errorMessage := fmt.Sprintf("Message length too short\n")
 			errorMessage += fmt.Sprintf("Message: %s\n", string(base64DecodedMessage))
 			errorMessage += fmt.Sprintf("Connection from %s via %s\n", agentMessageInput.RemoteIP, agentMessageInput.C2Profile)
-			go SendAllOperationsMessage(errorMessage, 0, "agent_message_length", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+			go SendAgentMessageError(errorMessage, 0, "agent_message_length")
 			logging.LogError(nil, "Message length too short")
 			instanceResponse.Err = errors.New("message too short")
 			return instanceResponse
 		}
 		// if a message is between 16 and 36 bytes, then it might have a 16 byte UUID
-		if messageUUID, err = uuid.FromBytes(base64DecodedMessage[:16]); err != nil {
+		messageUUID, err = uuid.FromBytes(base64DecodedMessage[:16])
+		if err != nil {
 			logging.LogError(err, "Failed to parse UUID from beginning of message")
 			errorMessage := fmt.Sprintf("Failed to parse a valid UUID from the beginning of an agent message\nMessage: %s\n", string(base64DecodedMessage))
-			errorMessage += "This likely happens if somme sort of traffic came through your C2 profile (ports too open) that isn't actually an agent message\n"
+			errorMessage += "This likely happens if some sort of traffic came through your C2 profile (ports too open) that isn't actually an agent message\n"
 			errorMessage += fmt.Sprintf("Connection from %s via %s\n", agentMessageInput.RemoteIP, agentMessageInput.C2Profile)
-			go SendAllOperationsMessage(errorMessage, 0, "agent_message_uuid", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+			go SendAgentMessageError(errorMessage, 0, "agent_message_uuid")
 			instanceResponse.Err = err
 			return instanceResponse
-		} else {
-			agentUUIDLength = 16
 		}
+		agentUUIDLength = 16
 		// 3. Parse out UUID and body
 	} else if messageUUID, err = uuid.Parse(string(base64DecodedMessage[:36])); err != nil {
-		if messageUUID, err = uuid.FromBytes(base64DecodedMessage[:16]); err != nil {
+		messageUUID, err = uuid.FromBytes(base64DecodedMessage[:16])
+		if err != nil {
 			logging.LogError(err, "Failed to parse UUID from beginning of message")
 			errorMessage := fmt.Sprintf("Failed to parse a valid UUID from the beginning of an agent message\nMessage: %s\n", string(base64DecodedMessage))
-			errorMessage += "This likely happens if somme sort of traffic came through your C2 profile (ports too open) that isn't actually an agent message\n"
+			errorMessage += "This likely happens if some sort of traffic came through your C2 profile (ports too open) that isn't actually an agent message\n"
 			errorMessage += fmt.Sprintf("Connection from %s via %s\n", agentMessageInput.RemoteIP, agentMessageInput.C2Profile)
-			go SendAllOperationsMessage(errorMessage, 0, "agent_message_uuid", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+			go SendAgentMessageError(errorMessage, 0, "agent_message_uuid")
 			instanceResponse.Err = err
 			return instanceResponse
-		} else {
-			agentUUIDLength = 16
 		}
+		agentUUIDLength = 16
 	}
 	if utils.MythicConfig.DebugAgentMessage {
 		logging.LogDebug("Processing agent message", "step 2", messageUUID.String())
@@ -724,7 +740,7 @@ func recursiveProcessAgentMessage(agentMessageInput *AgentMessageRawInput) recur
 		errorMessage := err.Error() + "\n"
 		errorMessage += fmt.Sprintf("Connection from %s via %s\n", agentMessageInput.RemoteIP, agentMessageInput.C2Profile)
 		if uuidInfo != nil {
-			go SendAllOperationsMessage(errorMessage, uuidInfo.OperationID, messageUUID.String(), database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+			go SendAgentMessageError(errorMessage, uuidInfo.OperationID, "agent_message_lookup_"+messageUUID.String())
 		}
 		logging.LogError(err, errorMessage)
 		instanceResponse.Err = errors.New(errorMessage)
@@ -741,7 +757,7 @@ func recursiveProcessAgentMessage(agentMessageInput *AgentMessageRawInput) recur
 		errorMessage := fmt.Sprintf("Payload (%s) - %s\n", string(payload.Filemeta.Filename), payload.Description)
 		errorMessage += fmt.Sprintf("Registered as not allowing new callbacks, so messages are blocked. If this isn't intended, allow this from the payloads page.\n")
 		errorMessage += fmt.Sprintf("Connection from %s via %s\n", agentMessageInput.RemoteIP, agentMessageInput.C2Profile)
-		go SendAllOperationsMessage(errorMessage, uuidInfo.OperationID, messageUUID.String(), database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		go SendAgentMessageError(errorMessage, uuidInfo.OperationID, "agent_message_payload_"+messageUUID.String())
 		instanceResponse.Err = errors.New("can't generate callback from payload")
 		return instanceResponse
 	}
@@ -753,7 +769,7 @@ func recursiveProcessAgentMessage(agentMessageInput *AgentMessageRawInput) recur
 		errorMessage := fmt.Sprintf("Failed to decrypt message due to: %s\n", err.Error())
 		errorMessage += fmt.Sprintf("Message: %s\n", string(base64DecodedMessage[agentUUIDLength:totalBase64Bytes]))
 		errorMessage += fmt.Sprintf("Connection from %s via %s\n", agentMessageInput.RemoteIP, agentMessageInput.C2Profile)
-		go SendAllOperationsMessage(errorMessage, uuidInfo.OperationID, messageUUID.String(), database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		go SendAgentMessageError(errorMessage, uuidInfo.OperationID, "agent_message_decrypt_"+messageUUID.String())
 		instanceResponse.Err = err
 		return instanceResponse
 	}
@@ -767,6 +783,7 @@ func recursiveProcessAgentMessage(agentMessageInput *AgentMessageRawInput) recur
 		instanceResponse.Message, err = EncryptMessageWithAuthContext(uuidInfo, instanceResponse.OuterUuid, response, true, messageProcessingAuthContext)
 		if err != nil {
 			logging.LogError(err, "Failed to encrypt message in agent_message")
+			go SendAgentMessageError(err.Error(), uuidInfo.OperationID, "agent_message_encrypt_"+messageUUID.String())
 			instanceResponse.Err = err
 			return instanceResponse
 		}
@@ -781,6 +798,8 @@ func ProcessAgentMessage(agentMessageInput *AgentMessageRawInput) ([]byte, error
 	response := recursiveProcessAgentMessage(agentMessageInput)
 	return response.Message, response.Err
 }
+
+const TEST_UUID = "00000000-0000-0000-0000-000000000000"
 
 func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTime bool) (*cachedUUIDInfo, error) {
 	//logging.LogDebug("Looking up encryption information for message", "uuid", messageUUID, "updateCheckinTime", updateCheckinTime, "c2profile", c2profile)
@@ -805,10 +824,9 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 		errorMessage := fmt.Sprintf("Failed to find agent's C2 profile: %s\n", c2profile)
 		errorMessage += fmt.Sprintf("This could be from a C2 Profile forwarding traffic to Mythic that Mythic isn't tracking.\n")
 		errorMessage += fmt.Sprintf("Potentially look into installing the c2 profile")
-		go SendAllOperationsMessage(errorMessage, 0, messageUUID, database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
 		return &newCache, err
 	}
-	if messageUUID == "00000000-0000-0000-0000-000000000000" {
+	if messageUUID == TEST_UUID {
 		errorMessage := fmt.Sprintf("[*] Detected Testing message!\nConnectivity to Mythic through C2 Profile %s confirmed", databaseC2Profile.Name)
 		return &newCache, errors.New(errorMessage)
 	}
@@ -1050,8 +1068,8 @@ func DecryptMessageWithAuthContext(uuidInfo *cachedUUIDInfo, agentMessage *[]byt
 		}
 		if !convertedResponse.Success {
 			logging.LogError(errors.New(convertedResponse.Error), "Failed to have translation container process custom message from agent")
-			go SendAllOperationsMessage(fmt.Sprintf("Failed to have translation container process message: %s\n%s", uuidInfo.TranslationContainerName, convertedResponse.Error), uuidInfo.OperationID,
-				"c2_to_mythic_"+uuidInfo.TranslationContainerName, database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+			go SendAgentMessageError(fmt.Sprintf("Failed to have translation container process message: %s\n%s", uuidInfo.TranslationContainerName, convertedResponse.Error), uuidInfo.OperationID,
+				"c2_to_mythic_"+uuidInfo.TranslationContainerName)
 			return nil, errors.New(convertedResponse.Error)
 		}
 		return convertedResponse.Message, nil
@@ -1085,8 +1103,8 @@ func DecryptMessageWithAuthContext(uuidInfo *cachedUUIDInfo, agentMessage *[]byt
 	}
 	if !convertedResponse.Success {
 		logging.LogError(errors.New(convertedResponse.Error), "Failed to have translation container process custom message from agent")
-		go SendAllOperationsMessage(fmt.Sprintf("Failed to have translation container process message: %s\n%s", uuidInfo.TranslationContainerName, convertedResponse.Error), uuidInfo.OperationID,
-			"c2_to_mythic_"+uuidInfo.TranslationContainerName, database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		go SendAgentMessageError(fmt.Sprintf("Failed to have translation container process message: %s\n%s", uuidInfo.TranslationContainerName, convertedResponse.Error), uuidInfo.OperationID,
+			"c2_to_mythic_"+uuidInfo.TranslationContainerName)
 		return nil, errors.New(convertedResponse.Error)
 	}
 	return convertedResponse.Message, nil
@@ -1137,8 +1155,8 @@ func EncryptMessageWithAuthContext(uuidInfo *cachedUUIDInfo, outerUUID string, a
 		}
 		if !convertedResponse.Success {
 			logging.LogError(errors.New(convertedResponse.Error), "Failed to have translation container process message from Mythic->Custom C2")
-			go SendAllOperationsMessage(fmt.Sprintf("Failed to have translation container process message from Mythic->Custom C2: %s\n%s", uuidInfo.TranslationContainerName, convertedResponse.Error), uuidInfo.OperationID,
-				"mythic_to_c2_"+uuidInfo.TranslationContainerName, database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+			go SendAgentMessageError(fmt.Sprintf("Failed to have translation container process message from Mythic->Custom C2: %s\n%s", uuidInfo.TranslationContainerName, convertedResponse.Error), uuidInfo.OperationID,
+				"mythic_to_c2_"+uuidInfo.TranslationContainerName)
 			return nil, errors.New(convertedResponse.Error)
 		}
 		if len(convertedResponse.Message) == 0 {
@@ -1148,15 +1166,15 @@ func EncryptMessageWithAuthContext(uuidInfo *cachedUUIDInfo, outerUUID string, a
 		encryptedBytes, err := uuidInfo.IterateAndAct(&convertedResponse.Message, "encrypt")
 		if err != nil {
 			logging.LogError(err, "Failed to encrypt bytes")
-			go SendAllOperationsMessage(fmt.Sprintf("Failed to encrypt bytes:\n%s", err.Error()), uuidInfo.OperationID,
-				"mythic_to_c2_"+uuidInfo.TranslationContainerName, database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+			go SendAgentMessageError(fmt.Sprintf("Failed to encrypt bytes:\n%s", err.Error()), uuidInfo.OperationID,
+				"mythic_to_c2_"+uuidInfo.TranslationContainerName)
 			return nil, err
 		}
 		uuidBytes, err := GetUUIDBytes(outerUUID, uuidInfo.PayloadTypeMessageUUIDLength)
 		if err != nil {
 			logging.LogError(err, "Failed to generate UUID for final message")
-			go SendAllOperationsMessage(fmt.Sprintf("Failed to generate UUID for final bytes:\n%s", err.Error()), uuidInfo.OperationID,
-				"mythic_to_c2_"+uuidInfo.TranslationContainerName, database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+			go SendAgentMessageError(fmt.Sprintf("Failed to generate UUID for final bytes:\n%s", err.Error()), uuidInfo.OperationID,
+				"mythic_to_c2_"+uuidInfo.TranslationContainerName)
 			return nil, err
 		}
 		finalBytes := append(uuidBytes, *encryptedBytes...)
@@ -1199,8 +1217,8 @@ func EncryptMessageWithAuthContext(uuidInfo *cachedUUIDInfo, outerUUID string, a
 		return nil, err
 	}
 	if !convertedResponse.Success {
-		go SendAllOperationsMessage(fmt.Sprintf("Failed to send agent message response to translation container:\n%s", convertedResponse.Error), uuidInfo.OperationID,
-			"mythic_to_c2_"+uuidInfo.TranslationContainerName, database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		go SendAgentMessageError(fmt.Sprintf("Failed to send agent message response to translation container:\n%s", convertedResponse.Error), uuidInfo.OperationID,
+			"mythic_to_c2_"+uuidInfo.TranslationContainerName)
 		return nil, errors.New(convertedResponse.Error)
 	}
 	return convertedResponse.Message, nil
@@ -1219,15 +1237,18 @@ func RecursivelyEncryptMessage(path []cbGraphAdjMatrixEntry, message map[string]
 			return nil, err
 		}
 		encryptedBytes, err := EncryptMessageWithAuthContext(targetUuidInfo, path[i].DestinationAgentId, currentMessage, true,
-			getMessageProcessingAuthContext(targetUuidInfo, RabbitMQAuthContext{}))
+			getMessageProcessingAuthContext(targetUuidInfo, RabbitMQAuthContext{
+				OperationID:  targetUuidInfo.OperationID,
+				SourceScopes: []string{authz.SCOPE_CALLBACK_READ, authz.SCOPE_PAYLOAD_READ},
+			}))
 		if err != nil {
 			logging.LogError(err, "Failed to encrypt message when trying to prep tasks for delegates")
 			return nil, err
 		}
-		currentMessage = map[string]interface{}{
+		currentMessage = map[string]any{
 			"action": "get_tasking",
 			"tasks":  []string{},
-			"delegates": []map[string]interface{}{
+			"delegates": []map[string]any{
 				{
 					"message":    string(encryptedBytes),
 					"c2_profile": path[i].C2ProfileName,
@@ -1245,7 +1266,10 @@ func RecursivelyEncryptMessage(path []cbGraphAdjMatrixEntry, message map[string]
 			return nil, err
 		}
 		encryptedBytes, err := EncryptMessageWithAuthContext(targetUuidInfo, path[i].DestinationAgentId, currentMessage, true,
-			getMessageProcessingAuthContext(targetUuidInfo, RabbitMQAuthContext{}))
+			getMessageProcessingAuthContext(targetUuidInfo, RabbitMQAuthContext{
+				OperationID:  targetUuidInfo.OperationID,
+				SourceScopes: []string{authz.SCOPE_CALLBACK_READ, authz.SCOPE_PAYLOAD_READ},
+			}))
 		if err != nil {
 			logging.LogError(err, "Failed to encrypt message when trying to prep tasks for delegates")
 			return nil, err
@@ -1256,7 +1280,7 @@ func RecursivelyEncryptMessage(path []cbGraphAdjMatrixEntry, message map[string]
 	return nil, errors.New("failed to do final encrypt")
 }
 
-func reflectBackOtherKeys(response *map[string]interface{}, other *map[string]interface{}) {
+func reflectBackOtherKeys(response *map[string]any, other *map[string]any) {
 	reservedOtherKeys := map[string]int{
 		"socks":                 1,
 		"edges":                 1,

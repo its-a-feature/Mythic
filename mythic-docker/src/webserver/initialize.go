@@ -763,30 +763,30 @@ func setRoutes(r *gin.Engine) {
 			adminsOnly.Use(authentication.RBACMiddlewareAdmin())
 			{
 				// global settings, only admin
-				operationAdminsOnly.POST("update_global_settings_webhook",
+				adminsOnly.POST("update_global_settings_webhook",
 					authentication.TokenScopeMiddleware([]string{
 						authorization.SCOPE_MYTHIC_WRITE,
 					}),
 					webcontroller.UpdateGlobalSettingsWebhook)
 				// generating invite links, further limited to just admins
-				operationAdminsOnly.POST("create_invite_link_webhook",
+				adminsOnly.POST("create_invite_link_webhook",
 					authentication.TokenScopeMiddleware([]string{
 						authorization.SCOPE_OPERATION_WRITE,
 						authorization.SCOPE_MYTHIC_WRITE,
 					}),
 					webcontroller.CreateInviteLink)
-				operationAdminsOnly.POST("get_invite_link_webhook",
+				adminsOnly.POST("get_invite_link_webhook",
 					authentication.TokenScopeMiddleware([]string{
 						authorization.SCOPE_MYTHIC_READ,
 					}),
 					webcontroller.GetOutstandingInviteLinks)
-				operationAdminsOnly.POST("update_invite_link_webhook",
+				adminsOnly.POST("update_invite_link_webhook",
 					authentication.TokenScopeMiddleware([]string{
 						authorization.SCOPE_OPERATION_WRITE,
 						authorization.SCOPE_MYTHIC_WRITE,
 					}),
 					webcontroller.UpdateInviteLink)
-				operationAdminsOnly.POST("update_operator_status_webhook",
+				adminsOnly.POST("update_operator_status_webhook",
 					authentication.TokenScopeMiddleware([]string{
 						authorization.SCOPE_OPERATOR_WRITE,
 					}),

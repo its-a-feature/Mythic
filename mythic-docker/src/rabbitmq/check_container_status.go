@@ -317,9 +317,8 @@ func checkContainerStatus() {
 					}
 					payloadTypesToCheck[container] = entry
 					if !running {
-						SendAllOperationsMessage(
-							getDownContainerMessage(container),
-							0, getDownContainerSource(container), database.MESSAGE_LEVEL_INFO, true)
+						sendContainerDownWarning(container)
+						// need this to be configurable
 						go updateDownContainerBuildingPayloads(container)
 					} else {
 						go ResolveAllOperationsMessageBySource(getDownContainerSource(container), 0)
@@ -350,9 +349,7 @@ func checkContainerStatus() {
 					c2profilesToCheck[container] = entry
 					if !running {
 						UpdateC2ProfileRunningStatus(c2profilesToCheck[container], false)
-						SendAllOperationsMessage(
-							getDownContainerMessage(container),
-							0, getDownContainerSource(container), database.MESSAGE_LEVEL_INFO, true)
+						sendContainerDownWarning(container)
 					} else {
 						go ResolveAllOperationsMessageBySource(getDownContainerSource(container), 0)
 						go CreateAPITokenAndSendOnStartMessage(container)
@@ -381,9 +378,7 @@ func checkContainerStatus() {
 					}
 					translationContainersToCheck[container] = entry
 					if !running {
-						SendAllOperationsMessage(
-							getDownContainerMessage(container),
-							0, getDownContainerSource(container), database.MESSAGE_LEVEL_INFO, true)
+						sendContainerDownWarning(container)
 					} else {
 						go ResolveAllOperationsMessageBySource(getDownContainerSource(container), 0)
 						go CreateAPITokenAndSendOnStartMessage(container)
@@ -416,9 +411,7 @@ func checkContainerStatus() {
 						invalidateChatContainerCache(entry.ID)
 					}
 					if !running {
-						SendAllOperationsMessage(
-							getDownContainerMessage(container),
-							0, getDownContainerSource(container), database.MESSAGE_LEVEL_INFO, true)
+						sendContainerDownWarning(container)
 					} else {
 						go ResolveAllOperationsMessageBySource(getDownContainerSource(container), 0)
 						go CreateAPITokenAndSendOnStartMessage(container)
@@ -447,9 +440,7 @@ func checkContainerStatus() {
 					}
 					customBrowsersToCheck[container] = entry
 					if !running {
-						SendAllOperationsMessage(
-							getDownContainerMessage(container),
-							0, getDownContainerSource(container), database.MESSAGE_LEVEL_INFO, true)
+						sendContainerDownWarning(container)
 					} else {
 						go ResolveAllOperationsMessageBySource(getDownContainerSource(container), 0)
 						go CreateAPITokenAndSendOnStartMessage(container)
@@ -465,6 +456,11 @@ func checkContainerStatus() {
 
 func checkTranslationContainerGRPCOnline(containerName string) bool {
 	return grpc.TranslationContainerServer.CheckClientConnected(containerName)
+}
+
+func sendContainerDownWarning(containerName string) {
+	sendOperationMessage(getDownContainerMessage(containerName), 0, getDownContainerSource(containerName),
+		database.MESSAGE_LEVEL_INFO, true, database.ContainerDownWarning, RabbitMQAuthContext{})
 }
 
 func getDownContainerMessage(containerName string) string {

@@ -85,7 +85,7 @@ export function EventFeedTableEvents(props){
                 </div>
                 }
             />
-            <EventFeedTableEventsActions id={props.id} level={props.level} warning={isWarning}
+            <EventFeedTableEventsActions id={props.id} level={props.level} warning={isWarning} source={props.source}
               onUpdateResolution={props.onUpdateResolution}
               onUpdateLevel={props.onUpdateLevel}
               resolved={props.resolved}/>

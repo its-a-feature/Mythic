@@ -631,14 +631,14 @@ func reportAgentMessagePostResponseDecodeErrors(operationID int, responses []dec
 	if errorCount > len(errorMessages) {
 		errorMessages = append(errorMessages, "additional response decode errors omitted")
 	}
-	go SendAllOperationsMessage(fmt.Sprintf("Failed to decode %d response entr%s from an agent message; valid sibling responses were still processed:\n%s",
+	go SendAgentMessageError(fmt.Sprintf("Failed to decode %d response entr%s from an agent message; valid sibling responses were still processed:\n%s",
 		errorCount, func() string {
 			if errorCount == 1 {
 				return "y"
 			}
 			return "ies"
 		}(), strings.Join(errorMessages, "\n")),
-		operationID, "agent_message_bad_post_response", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		operationID, "agent_message_bad_post_response")
 }
 
 func updateAgentMessagePostResponseTask(task databaseStructs.Task) (bool, error) {
@@ -697,12 +697,12 @@ func handleAgentMessagePostResponse(incoming *map[string]interface{}, uUIDInfo *
 		badMessageString, err2 := json.MarshalIndent(incoming, "", "    ")
 		delete(*incoming, "responses")
 		if err2 != nil {
-			go SendAllOperationsMessage(fmt.Sprintf("Failed to process agent message: \n%s\n%s\n", err2.Error(), err.Error()),
-				uUIDInfo.OperationID, "agent_message_bad_post_response", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+			go SendAgentMessageError(fmt.Sprintf("Failed to process agent message: \n%s\n%s\n", err2.Error(), err.Error()),
+				uUIDInfo.OperationID, "agent_message_bad_post_response")
 		} else {
 			badMessage := fmt.Sprintf("Failed to process agent message:\n%s\n%s\n", err.Error(), string(badMessageString))
-			go SendAllOperationsMessage(badMessage,
-				uUIDInfo.OperationID, "agent_message_bad_post_response", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+			go SendAgentMessageError(badMessage,
+				uUIDInfo.OperationID, "agent_message_bad_post_response")
 		}
 		// returning nil so that we can continue processing other message pieces if they exist
 		return map[string]interface{}{}, err
@@ -2178,7 +2178,7 @@ func handleAgentMessagePostResponseUpload(task databaseStructs.Task, agentRespon
 			FROM filemeta
 			WHERE agent_file_id=$1 AND operation_id=$2`, *agentResponse.Upload.FileID, task.OperationID)
 	if err != nil {
-		go SendAllOperationsMessage(fmt.Sprintf("Failed to find fileID in agent upload request: %s\n", *agentResponse.Upload.FileID), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		go SendAgentMessageError(fmt.Sprintf("Failed to find fileID in agent upload request: %s\n", *agentResponse.Upload.FileID), task.OperationID, "")
 		logging.LogError(err, "Failed to find fileID in agent upload request", "file_id", *agentResponse.Upload.FileID)
 		return uploadResponse, err
 	}
@@ -2191,18 +2191,18 @@ func handleAgentMessagePostResponseUpload(task databaseStructs.Task, agentRespon
 	}
 	if !fileMeta.Complete {
 		logging.LogError(nil, "Trying to upload a file to an agent that isn't fully on Mythic's server yet")
-		go SendAllOperationsMessage(fmt.Sprintf("Failed to transfer file to agent - not completely uploaded to Mythic yet: %s\n", *agentResponse.Upload.FileID), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		go SendAgentMessageError(fmt.Sprintf("Failed to transfer file to agent - not completely uploaded to Mythic yet: %s\n", *agentResponse.Upload.FileID), task.OperationID, "")
 		return uploadResponse, errors.New("trying to upload a file to an agent that isn't fully on Mythic's server yet")
 	}
 	if fileMeta.Deleted {
 		logging.LogError(nil, "Trying to upload a file to an agent that is deleted")
-		go SendAllOperationsMessage(fmt.Sprintf("Failed to transfer file to agent - file was deleted from Mythic: %s\n", *agentResponse.Upload.FileID), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		go SendAgentMessageError(fmt.Sprintf("Failed to transfer file to agent - file was deleted from Mythic: %s\n", *agentResponse.Upload.FileID), task.OperationID, "")
 		return uploadResponse, errors.New("trying to upload a file to an agent that is deleted")
 	}
 	fileStat, err := os.Stat(fileMeta.Path)
 	if err != nil {
 		logging.LogError(err, "Failed to find file on disk")
-		go SendAllOperationsMessage(fmt.Sprintf("Failed to transfer file to agent - file was not found on disk: %s\n", *agentResponse.Upload.FileID), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		go SendAgentMessageError(fmt.Sprintf("Failed to transfer file to agent - file was not found on disk: %s\n", *agentResponse.Upload.FileID), task.OperationID, "")
 		return uploadResponse, errors.New("trying to upload a file to an agent that was not found on disk")
 	}
 	if chunkSize > float64(fileStat.Size()) {
@@ -2216,19 +2216,19 @@ func handleAgentMessagePostResponseUpload(task databaseStructs.Task, agentRespon
 	}
 	if chunkNum >= totalChunks {
 		logging.LogError(nil, "Requested chunk number greater than number of available chunks for file")
-		go SendAllOperationsMessage(fmt.Sprintf("Failed to transfer file to agent - Requested chunk number greater than number of available chunks for file: %s\n", *agentResponse.Upload.FileID), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		go SendAgentMessageError(fmt.Sprintf("Failed to transfer file to agent - Requested chunk number greater than number of available chunks for file: %s\n", *agentResponse.Upload.FileID), task.OperationID, "")
 		return uploadResponse, errors.New("requested chunk number greater than number of available chunks for file")
 	}
 	file, err := os.Open(fileMeta.Path)
 	if err != nil {
 		logging.LogError(err, "Failed to open file to get chunk for agent upload")
-		go SendAllOperationsMessage(fmt.Sprintf("Failed to transfer file to agent - Failed to open file on disk: %s\n", *agentResponse.Upload.FileID), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		go SendAgentMessageError(fmt.Sprintf("Failed to transfer file to agent - Failed to open file on disk: %s\n", *agentResponse.Upload.FileID), task.OperationID, "")
 		return uploadResponse, errors.New("failed to open file to get chunk for agent upload")
 	}
 	_, err = file.Seek(int64(chunkNum*int(chunkSize)), 0)
 	if err != nil {
 		logging.LogError(err, "Failed to seek file to get chunk for agent upload")
-		go SendAllOperationsMessage(fmt.Sprintf("Failed to transfer file to agent - Failed to seek file on disk: %s\n", *agentResponse.Upload.FileID), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		go SendAgentMessageError(fmt.Sprintf("Failed to transfer file to agent - Failed to seek file on disk: %s\n", *agentResponse.Upload.FileID), task.OperationID, "")
 		return uploadResponse, errors.New("failed to seek file to get chunk for agent upload")
 	}
 	chunkData := make([]byte, int64(chunkSize))
@@ -2236,7 +2236,7 @@ func handleAgentMessagePostResponseUpload(task databaseStructs.Task, agentRespon
 	if err != nil {
 		file.Close()
 		logging.LogError(err, "Failed to read file to get chunk for agent upload")
-		go SendAllOperationsMessage(fmt.Sprintf("Failed to transfer file to agent - Failed to read file on disk: %s\n", *agentResponse.Upload.FileID), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		go SendAgentMessageError(fmt.Sprintf("Failed to transfer file to agent - Failed to read file on disk: %s\n", *agentResponse.Upload.FileID), task.OperationID, "")
 		return uploadResponse, errors.New("failed to read file to get chunk for agent upload")
 	}
 	file.Close()
@@ -2273,7 +2273,7 @@ func updateFileMetaFromUpload(fileMeta databaseStructs.Filemeta, task databaseSt
 	fileStat, err := os.Stat(fileMeta.Path)
 	if err != nil {
 		logging.LogError(err, "Failed to find file on disk")
-		go SendAllOperationsMessage(fmt.Sprintf("Failed to transfer file to agent - file was not found on disk: %s\n", *agentResponse.Upload.FileID), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		go SendAgentMessageError(fmt.Sprintf("Failed to transfer file to agent - file was not found on disk: %s\n", *agentResponse.Upload.FileID), task.OperationID, "")
 		return
 	}
 	chunkSize := float64(512000)
@@ -2315,10 +2315,10 @@ func updateFileMetaFromUpload(fileMeta databaseStructs.Filemeta, task databaseSt
 			        :host, :size, :is_payload, :copy_of_file_id, :apitokens_id, :eventstepinstance_id)
 			RETURNING id`); err != nil {
 				logging.LogError(err, "Failed to insert new filemeta data for a separate task pulling down an already uploaded file")
-				go SendAllOperationsMessage(fmt.Sprintf("Failed to insert new filemeta data for a separate task pulling down an already uploaded file: %s\n", *agentResponse.Upload.FileID), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+				go SendAgentMessageError(fmt.Sprintf("Failed to insert new filemeta data for a separate task pulling down an already uploaded file: %s\n", *agentResponse.Upload.FileID), task.OperationID, "")
 			} else if err = statement.Get(&newFileMeta, newFileMeta); err != nil {
 				logging.LogError(err, "Failed to insert net filemeta data for a separate task")
-				go SendAllOperationsMessage(fmt.Sprintf("Failed to insert new filemeta data for a separate task pulling down an already uploaded file: %s\n", *agentResponse.Upload.FileID), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+				go SendAgentMessageError(fmt.Sprintf("Failed to insert new filemeta data for a separate task pulling down an already uploaded file: %s\n", *agentResponse.Upload.FileID), task.OperationID, "")
 			} else {
 				go EmitFileLog(newFileMeta.ID)
 			}
@@ -2350,7 +2350,7 @@ func updateFileMetaFromUpload(fileMeta databaseStructs.Filemeta, task databaseSt
 		//logging.LogInfo("splitting path in upload for pieces", "filePieces", filePieces)
 		if err != nil {
 			logging.LogError(err, "Failed to parse out the full path returned by the agent for an upload")
-			go SendAllOperationsMessage(fmt.Sprintf("Failed to parse out the full path returned by the agent for an upload: %v\n", err), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+			go SendAgentMessageError(fmt.Sprintf("Failed to parse out the full path returned by the agent for an upload: %v\n", err), task.OperationID, "")
 			return
 		}
 		if filePieces.Host == "" {
@@ -2386,7 +2386,7 @@ func updateFileMetaFromUpload(fileMeta databaseStructs.Filemeta, task databaseSt
 					WHERE id=:id`, fileMeta)
 			if err != nil {
 				logging.LogError(err, "Failed to update filemeta path/filename/host ")
-				go SendAllOperationsMessage(fmt.Sprintf("Failed to insert new filemeta data for a separate task pulling down an already uploaded file: %s\n", *agentResponse.Upload.FileID), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+				go SendAgentMessageError(fmt.Sprintf("Failed to insert new filemeta data for a separate task pulling down an already uploaded file: %s\n", *agentResponse.Upload.FileID), task.OperationID, "")
 			} else {
 				go EmitFileLog(fileMeta.ID)
 				go associateFileMetaWithMythicTree(filePieces, fileMeta, task)
@@ -2403,12 +2403,12 @@ func updateFileMetaFromUpload(fileMeta databaseStructs.Filemeta, task databaseSt
 				WHERE id=:id OR copy_of_file_id=:id`, fileMeta)
 			if err != nil {
 				logging.LogError(err, "Failed to mark file as deleted after successful fetch")
-				go SendAllOperationsMessage(fmt.Sprintf("Failed to mark file as deleted after successful fetch: %s\n", *agentResponse.Upload.FileID), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+				go SendAgentMessageError(fmt.Sprintf("Failed to mark file as deleted after successful fetch: %s\n", *agentResponse.Upload.FileID), task.OperationID, "")
 			}
 			err = os.RemoveAll(fileMeta.Path)
 			if err != nil {
 				logging.LogError(err, "Failed to delete file after successful fetch")
-				go SendAllOperationsMessage(fmt.Sprintf("Failed to delete file after successful fetch: %s\n", *agentResponse.Upload.FileID), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+				go SendAgentMessageError(fmt.Sprintf("Failed to delete file after successful fetch: %s\n", *agentResponse.Upload.FileID), task.OperationID, "")
 			}
 		}
 	}
@@ -2457,7 +2457,7 @@ func associateFileMetaWithMythicTree(pathData utils.AnalyzedPath, fileMeta datab
 	_, err := database.DB.NamedExec(`UPDATE filemeta SET mythictree_id=:mythictree_id WHERE id=:id`, fileMeta)
 	if err != nil {
 		logging.LogError(err, "Failed to associate filemeta with mythictree ")
-		go SendAllOperationsMessage(fmt.Sprintf("Failed to associate file with file browser: %s\n", fileMeta.AgentFileID), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		go SendAgentMessageError(fmt.Sprintf("Failed to associate file with file browser: %s\n", fileMeta.AgentFileID), task.OperationID, "")
 		return
 	}
 	_, err = database.DB.Exec(`UPDATE mythictree SET "timestamp"=now() WHERE id=$1`, newTree.ID)
@@ -2524,7 +2524,7 @@ func HandleAgentMessagePostResponseFileBrowser(task databaseStructs.Task, fileBr
 	pathData, err := utils.SplitFilePathGetHost(fileBrowser.ParentPath, fileBrowser.Name, []string{})
 	if err != nil {
 		logging.LogError(err, "Failed to add data for file browser due to path issue")
-		go SendAllOperationsMessage(err.Error(), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+		go SendAgentMessageError(err.Error(), task.OperationID, "")
 		return err
 	}
 	if pathData.Host == "" {
@@ -2870,7 +2870,7 @@ func addFileMetaToMythicTree(task databaseStructs.Task, newFile databaseStructs.
 		pathData, err := utils.SplitFilePathGetHost(string(newFile.FullRemotePath), "", []string{})
 		if err != nil {
 			logging.LogError(err, "Failed to add data for file browser due to path issue")
-			go SendAllOperationsMessage(err.Error(), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+			go SendAgentMessageError(err.Error(), task.OperationID, "")
 			return
 		}
 		if pathData.Host == "" {
@@ -3074,7 +3074,7 @@ func handleAgentMessagePostResponseCustomBrowser(task databaseStructs.Task, agen
 		pathData, err := utils.SplitCustomPath(entry.ParentPath, entry.Name, customBrowserData.Separator)
 		if err != nil {
 			logging.LogError(err, "Failed to add data for custom browser due to path issue")
-			go SendAllOperationsMessage(err.Error(), task.OperationID, "", database.MESSAGE_LEVEL_AGENT_MESSGAGE, true)
+			go SendAgentMessageError(err.Error(), task.OperationID, "")
 			continue
 		}
 		pathData.Host = agentCustomBrowser.Host

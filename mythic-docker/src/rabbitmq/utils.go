@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -1506,9 +1507,7 @@ func GetSecrets(userID int, eventStepInstanceId int) map[string]interface{} {
 	if err != nil {
 		logging.LogError(err, "Failed to get user secrets", "user_id", userID)
 	} else {
-		for key, value := range user.Secrets.StructValue() {
-			secrets[key] = value
-		}
+		maps.Copy(secrets, user.Secrets.StructValue())
 	}
 	if eventStepInstanceId > 0 {
 		eventStepInstance := databaseStructs.EventStepInstance{}
@@ -1516,12 +1515,8 @@ func GetSecrets(userID int, eventStepInstanceId int) map[string]interface{} {
 		if err != nil {
 			logging.LogError(err, "failed to get event step instance environment and inputs")
 		} else {
-			for key, value := range eventStepInstance.Environment.StructValue() {
-				secrets[key] = value
-			}
-			for key, value := range eventStepInstance.Inputs.StructValue() {
-				secrets[key] = value
-			}
+			maps.Copy(secrets, eventStepInstance.Environment.StructValue())
+			maps.Copy(secrets, eventStepInstance.Inputs.StructValue())
 			secrets["EVENT_STEP_INSTANCE_ID"] = eventStepInstanceId
 		}
 	}
@@ -1576,7 +1571,7 @@ func GetSaveFilePath() (string, string, error) {
 	newUUID := uuid.New().String()
 	payloadFilePath := filepath.Join(".", "files", newUUID)
 	// create the file or make sure we can create it
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		_, err := os.Stat(payloadFilePath)
 		if os.IsNotExist(err) {
 			if f, err := os.Create(payloadFilePath); err != nil {
@@ -1655,22 +1650,27 @@ func normalizeOperationMessageWarningLevel(level database.MESSAGE_TYPE, warning 
 }
 
 type operationMessage struct {
-	action       string
-	message      string
-	operationID  int
-	source       string
-	messageLevel database.MESSAGE_TYPE
-	warning      bool
-	authContext  RabbitMQAuthContext
+	action          string
+	message         string
+	operationID     int
+	source          string
+	messageLevel    database.MESSAGE_TYPE
+	warning         bool
+	warningCategory database.OperationWarningCategory
+	authContext     RabbitMQAuthContext
 }
 
 var operationMessageChannel = make(chan operationMessage, 1000)
 
-func listenForOperationsEventLogMessages() {
+func listenForOperationsEventLogMessages(messages <-chan operationMessage) {
 	timer := time.NewTimer(time.Second * 10)
+	defer timer.Stop()
 	for {
 		select {
-		case msg := <-operationMessageChannel:
+		case msg, open := <-messages:
+			if !open {
+				return
+			}
 			/*
 				Resolve a message in all operation's event logs if operationID is 0, otherwise just resolve it to the specific operation.
 			*/
@@ -1697,6 +1697,10 @@ func listenForOperationsEventLogMessages() {
 					sourceString = uuid.NewString()
 				}
 				storedMessageLevel, warning := normalizeOperationMessageWarningLevel(msg.messageLevel, msg.warning)
+				if warning && database.ShouldSuppressWarning(msg.warningCategory, sourceString) {
+					continue
+				}
+
 				// hitting concurrency issues where like-messages aren't getting collapsed like they should
 				var err error
 				for _, operation := range operations {
@@ -1894,27 +1898,31 @@ func listenForOperationsEventLogMessages() {
 	}
 }
 func SendAllOperationsMessage(message string, operationID int, source string, messageLevel database.MESSAGE_TYPE, warning bool) {
-	SendAllOperationsMessageWithAuth(message, operationID, source, messageLevel, warning, RabbitMQAuthContext{})
+	SendAllOperationsMessageWithAuth(message, operationID, source, messageLevel, warning, RabbitMQAuthContext{
+		OperationID: operationID,
+	})
 }
 func SendAllOperationsMessageWithAuth(message string, operationID int, source string, messageLevel database.MESSAGE_TYPE, warning bool, authContext RabbitMQAuthContext) {
-	select {
-	case operationMessageChannel <- operationMessage{
-		action:       "send",
-		message:      message,
-		source:       source,
-		operationID:  operationID,
-		messageLevel: messageLevel,
-		warning:      warning,
-		authContext:  authContext,
-	}:
-	}
+	sendOperationMessage(message, operationID, source, messageLevel, warning, database.UncategorizedWarning, authContext)
 }
-func ResolveAllOperationsMessage(message string, operationID int) {
+
+func SendAgentMessageError(message string, operationID int, source string) {
+	sendOperationMessage(message, operationID, source, database.MESSAGE_LEVEL_AGENT_MESSGAGE, true, database.AgentMessageErrorWarning, RabbitMQAuthContext{
+		OperationID: operationID,
+	})
+}
+
+func sendOperationMessage(message string, operationID int, source string, messageLevel database.MESSAGE_TYPE, warning bool, category database.OperationWarningCategory, authContext RabbitMQAuthContext) {
 	select {
 	case operationMessageChannel <- operationMessage{
-		action:      "remove",
-		operationID: operationID,
-		message:     message,
+		action:          "send",
+		message:         message,
+		source:          source,
+		operationID:     operationID,
+		messageLevel:    messageLevel,
+		warning:         warning,
+		warningCategory: category,
+		authContext:     authContext,
 	}:
 	}
 }
@@ -1924,6 +1932,9 @@ func ResolveAllOperationsMessageBySource(source string, operationID int) {
 		action:      "remove_source",
 		operationID: operationID,
 		source:      source,
+		authContext: RabbitMQAuthContext{
+			OperationID: operationID,
+		},
 	}:
 	}
 }

@@ -31,12 +31,8 @@ jest.mock('./ResponseDisplay', () => ({
 test('previews the same references the picker formats', () => {
     const filename = formatLinkPayloadReference("Agent, Bob's.exe", "workstation", "smb");
     expect(filename).toBe(`@link:filename="Agent, Bob's.exe",host=WORKSTATION,c2=smb`);
-    const input = [filename, formatLinkCallbackReference(12), "@link:host=TARGET,filename=agent.exe"].join(' ');
-    expect(parseLinkReferences(input).map(getLinkTaskReferenceReviewValue)).toEqual([
-        "Agent, Bob's.exe on WORKSTATION via smb",
-        "Callback 12",
-        "agent.exe on TARGET",
-    ]);
+    const references = [filename, formatLinkCallbackReference(12), "@link:host=TARGET,filename=agent.exe"];
+    expect(parseLinkReferences(references.join(' ')).map(getLinkTaskReferenceReviewValue)).toEqual(references);
     expect(parseLinkReferences("@link:payload=uuid,host=TARGET,c2=smb @link:edge=42")).toEqual([]);
     expect(parseTaskReferences("@cred:3.credential @link:callback=12").map(reference => reference.keyword)).toEqual(["cred", "link"]);
 });

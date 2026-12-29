@@ -1227,7 +1227,7 @@ func (d *DockerComposeManager) RemoveVolume(volumeName string) error {
 						log.Printf("[*] Removing container %s...\n", containerName)
 						err = cli.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true})
 						if err != nil {
-							log.Printf(fmt.Sprintf("[!] Failed to remove container that's using the volume: %v\n", err))
+							log.Printf("[!] Failed to remove container that's using the volume: %v\n", err)
 						} else {
 							log.Printf("[+] Removed container %s, which was using that volume", containerName)
 						}
@@ -1262,7 +1262,7 @@ func (d *DockerComposeManager) CopyIntoVolume(containerName string, sourceFile s
 				log.Printf("[*] Staring to copy, this might take a minute...")
 				log.Printf("[*] Copying %s to %s", sourceFile, c.Labels["name"]+":"+mnt.Destination+"/"+destinationFileName)
 				output, err := d.runDocker([]string{"cp", sourceFile, c.Labels["name"] + ":" + mnt.Destination + "/" + destinationFileName})
-				log.Printf(output)
+				log.Print(output)
 				return err
 			}
 		}
@@ -1290,7 +1290,7 @@ func (d *DockerComposeManager) CopyFromVolume(containerName string, sourceVolume
 			if mnt.Name == sourceVolumeName {
 				log.Printf("[*] Staring to copy, this might take a minute...")
 				output, err := d.runDocker([]string{"cp", c.Labels["name"] + ":" + mnt.Destination + "/" + sourceFileName, destinationName})
-				log.Printf(output)
+				log.Print(output)
 				return err
 			}
 		}

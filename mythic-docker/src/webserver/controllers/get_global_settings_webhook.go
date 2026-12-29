@@ -35,6 +35,7 @@ func GetGlobalSettingWebhook(c *gin.Context) {
 	for _, globalSetting := range globalSettings {
 		resp.Settings[globalSetting.Name] = globalSetting.Setting
 	}
+	resp.Settings[database.CallbackTemplateFieldsKey] = database.CallbackTemplateFields()
 	c.JSON(http.StatusOK, resp)
 	return
 }

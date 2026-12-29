@@ -106,7 +106,7 @@ func Initialize() {
 	invalidateAllNonUserAPITokens()
 	go startShortLivedAPITokenCleanup()
 	InvalidateOperationEventLogCacheMap()
-	go listenForOperationsEventLogMessages()
+	go listenForOperationsEventLogMessages(operationMessageChannel)
 	go listenForWriteDownloadChunkToLocalDisk()
 	go listenForMythicTreeData()
 	go listenForAsyncAgentMessagePostResponseContent()

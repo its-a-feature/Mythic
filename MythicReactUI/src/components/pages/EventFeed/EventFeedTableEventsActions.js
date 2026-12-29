@@ -4,6 +4,8 @@ import MoreVertIcon from '@mui/icons-material/MoreVert';
 import MenuItem from '@mui/material/MenuItem';
 import Menu from '@mui/material/Menu';
 import ListItemSecondaryAction from '@mui/material/ListItemSecondaryAction';
+import {copyStringToClipboard} from '../../utilities/Clipboard';
+import {snackActions} from '../../utilities/Snackbar';
 
 export function EventFeedTableEventsActions(props){
     const [anchorEl, setAnchorEl] = React.useState(null);
@@ -16,6 +18,14 @@ export function EventFeedTableEventsActions(props){
         handleClose();
         props.onUpdateLevel({id:props.id});
     }
+    const onCopySource = () => {
+        handleClose();
+        if (copyStringToClipboard(props.source)) {
+            snackActions.success('Source copied');
+        } else {
+            snackActions.warning('Unable to copy the source');
+        }
+    };
     const handleClose = () => {
         setAnchorEl(null);
       };
@@ -32,6 +42,7 @@ export function EventFeedTableEventsActions(props){
                 size="small"><MoreVertIcon fontSize="small" />
             </MythicActionButton>
                 <Menu elevation={5} id={"eventmenu" + props.id} anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={handleClose} >
+                    {props.warning && props.source && <MenuItem onClick={onCopySource}>Copy source</MenuItem>}
                     {
                         props.warning && props.resolved ? (
                             <MenuItem onClick={onUpdateResolution}>Unresolve</MenuItem>

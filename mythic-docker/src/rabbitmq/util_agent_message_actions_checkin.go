@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	authz "github.com/its-a-feature/Mythic/authorization"
 	"github.com/its-a-feature/Mythic/logging"
 	"github.com/mitchellh/mapstructure"
 )
@@ -75,14 +76,15 @@ func handleAgentMessageCheckin(incoming *map[string]interface{}, UUIDInfo *cache
 	}
 	//logging.LogDebug("about to create a new callback with data", "callback", mythicRPCCallbackCreateMessage)
 	mythicRPCCallbackCreateMessageResponse := MythicRPCCallbackCreate(mythicRPCCallbackCreateMessage, RabbitMQAuthContext{
-		OperationID: UUIDInfo.OperationID,
+		OperationID:  UUIDInfo.OperationID,
+		SourceScopes: []string{authz.SCOPE_CALLBACK_WRITE, authz.SCOPE_PAYLOAD_READ, authz.SCOPE_TAG_WRITE},
 	})
 	if !mythicRPCCallbackCreateMessageResponse.Success {
 		errorString := fmt.Sprintf("Failed to create new callback in MythicRPCCallbackCreate: %s", mythicRPCCallbackCreateMessageResponse.Error)
 		logging.LogError(nil, errorString)
 		return nil, errors.New(errorString)
 	}
-	response := map[string]interface{}{}
+	response := map[string]any{}
 	response["id"] = mythicRPCCallbackCreateMessageResponse.AgentCallbackID
 	response["status"] = "success"
 	reflectBackOtherKeys(&response, &agentMessage.Other)

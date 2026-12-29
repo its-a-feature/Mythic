@@ -108,6 +108,9 @@ func (linkTaskReferenceProvider) ValidateReference(reference taskReference, stru
 }
 
 func (provider linkTaskReferenceProvider) BatchResolveTaskReferences(context taskReferenceResolveContext, references []taskReference) (map[taskReference]taskReferenceResolvedValue, error) {
+	if context.OperationID <= 0 || context.AuthContext.OperationID != context.OperationID {
+		return nil, fmt.Errorf("link references require authorization for the task operation")
+	}
 	grants := context.AuthContext.ScopeSet()
 	resolved := make(map[taskReference]taskReferenceResolvedValue, len(references))
 	for _, reference := range references {
@@ -120,7 +123,8 @@ func (provider linkTaskReferenceProvider) BatchResolveTaskReferences(context tas
 			return nil, err
 		}
 		resolveReference := provider.resolvePayloadReference
-		requiredScope := authorization.SCOPE_PAYLOAD_READ
+		// Filename references can create a payload-on-host record after task creation.
+		requiredScope := authorization.SCOPE_PAYLOAD_WRITE
 		if referenceKind == taskReferenceLinkKindCallback {
 			resolveReference = provider.resolveCallbackReference
 			requiredScope = authorization.SCOPE_CALLBACK_READ
@@ -159,7 +163,7 @@ func (linkTaskReferenceProvider) resolveCallbackReference(context taskReferenceR
 		}
 		return taskReferenceResolvedValue{}, fmt.Errorf("failed to resolve callback reference %s: %w", reference.Raw, err)
 	}
-	c2Profile, err := getLinkTaskReferenceCallbackC2Profile(callback.ID, args["c2"])
+	c2Profile, err := getLinkTaskReferenceCallbackC2Profile(callback.ID, args[taskReferenceLinkKindC2])
 	if err != nil {
 		return taskReferenceResolvedValue{}, err
 	}
@@ -190,17 +194,17 @@ func (linkTaskReferenceProvider) resolvePayloadReference(context taskReferenceRe
 					AND NOT c2profile.deleted AND c2profile.is_p2p AND lower(c2profile.name)=lower($4)
 			))
 		ORDER BY payload.id DESC
-		LIMIT 1`, filename, context.OperationID, PAYLOAD_BUILD_STATUS_SUCCESS, args["c2"])
+		LIMIT 1`, filename, context.OperationID, PAYLOAD_BUILD_STATUS_SUCCESS, args[taskReferenceLinkKindC2])
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			if args["c2"] != "" {
+			if args[taskReferenceLinkKindC2] != "" {
 				return taskReferenceResolvedValue{}, fmt.Errorf("no successful payload named %q with P2P c2 profile %q was found in this operation", filename, args["c2"])
 			}
 			return taskReferenceResolvedValue{}, fmt.Errorf("no successful payload named %q was found in this operation", filename)
 		}
 		return taskReferenceResolvedValue{}, fmt.Errorf("failed to resolve payload reference %s: %w", reference.Raw, err)
 	}
-	c2Profile, err := getLinkTaskReferencePayloadC2Profile(build.ID, args["c2"])
+	c2Profile, err := getLinkTaskReferencePayloadC2Profile(build.ID, args[taskReferenceLinkKindC2])
 	if err != nil {
 		return taskReferenceResolvedValue{}, err
 	}
@@ -208,7 +212,7 @@ func (linkTaskReferenceProvider) resolvePayloadReference(context taskReferenceRe
 	if err != nil {
 		return taskReferenceResolvedValue{}, err
 	}
-	host := strings.ToUpper(strings.TrimSpace(args["host"]))
+	host := strings.ToUpper(strings.TrimSpace(args[taskReferenceLinkKindHost]))
 	return taskReferenceResolvedValue{
 		Structured: linkTaskReferenceAgentConnectValue(host, build.UUID, "", c2Profile.Name, parameters),
 		PostCreateActions: []taskReferencePostCreateAction{
@@ -280,18 +284,18 @@ func canonicalLinkTaskReferenceSelector(args map[string]string) string {
 func linkTaskReferenceKind(args map[string]string) (string, error) {
 	for key := range args {
 		switch key {
-		case taskReferenceLinkKindCallback, taskReferenceLinkKindFilename, "host", "c2":
+		case taskReferenceLinkKindCallback, taskReferenceLinkKindFilename, taskReferenceLinkKindHost, taskReferenceLinkKindC2:
 		default:
 			return "", fmt.Errorf("@link reference has unexpected argument %q", key)
 		}
 	}
 	if args[taskReferenceLinkKindCallback] != "" {
-		if args[taskReferenceLinkKindFilename] != "" || args["host"] != "" {
+		if args[taskReferenceLinkKindFilename] != "" || args[taskReferenceLinkKindHost] != "" {
 			return "", fmt.Errorf("@link callback references accept only callback and optional c2 name")
 		}
 		return taskReferenceLinkKindCallback, nil
 	}
-	if args[taskReferenceLinkKindFilename] == "" || args["host"] == "" {
+	if args[taskReferenceLinkKindFilename] == "" || args[taskReferenceLinkKindHost] == "" {
 		return "", fmt.Errorf("@link references require callback or both filename and host and optional c2 name")
 	}
 	return taskReferenceLinkKindFilename, nil
