@@ -16,8 +16,10 @@ import {CreatePayloadBuildParametersTable} from "./CreatePayloadBuildParametersT
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import CloseIcon from '@mui/icons-material/Close';
+import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import {useMythicLazyQuery} from "../../utilities/useMythicLazyQuery";
 import {ConfigurationSummary} from "./Step1SelectOS";
+import {C2ProfileServiceConfigDialog} from "../PayloadTypesC2Profiles/C2ProfileConfigDialog";
 
 
 const GET_Payload_Types = gql`
@@ -166,6 +168,7 @@ export function Step4C2Profiles(props){
     const [selectedC2, setSelectedC2] = React.useState("None");
     const [includedC2Profiles, setIncludedC2Profiles] = React.useState([]);
     const [c2Profiles, setC2Profiles] = React.useState([]);
+    const [profileForConfig, setProfileForConfig] = React.useState(null);
     useQuery(GET_Payload_Types, {variables:{payloadType: props.buildOptions["payload_type"], operation_id: me?.user?.current_operation_id || 0},
         onCompleted: data => {
             const profiles = data.c2profile.map( (c2) => {
@@ -467,8 +470,18 @@ export function Step4C2Profiles(props){
                                 Configuration Summary
                             </Typography>
                             {includedC2Profiles.map( (c, index) => (
-                                <ConfigurationSummary key={c.name + index} buildParameters={c.c2profileparameters}
-                                                      os={props.buildOptions.os} c2_name={c.name} />
+                                <div className="mythic-create-summary-group flex flex-column gap-3 min-w-0" key={c.name + index}>
+                                    <div className="mythic-create-summary-group-header items-center flex gap-3 justify-between text-sm font-800 leading-125 rounded border-subtle text-primary">
+                                        <span className="wrap-anywhere">{c.name}</span>
+                                        <MythicActionButton iconOnly compact appearance="raised" tone="info"
+                                                            className="flex-none" tooltip="View/Edit Config"
+                                                            aria-label={`View/Edit ${c.name} Config`} aria-haspopup="dialog"
+                                                            onClick={() => setProfileForConfig(c)}>
+                                            <SettingsOutlinedIcon />
+                                        </MythicActionButton>
+                                    </div>
+                                    <ConfigurationSummary buildParameters={c.c2profileparameters} os={props.buildOptions.os} />
+                                </div>
                             ))}
                         </section>
                         <section className="mythic-create-section p-6 flex flex-column gap-5 mythic-create-section-scroll min-h-0 min-w-0 overflow-hidden overflow-auto rounded bg-surface-muted border-subtle">
@@ -480,6 +493,10 @@ export function Step4C2Profiles(props){
                     </div>
                 </section>
             </div>
+            {profileForConfig &&
+                <C2ProfileServiceConfigDialog profileId={profileForConfig.id} profileName={profileForConfig.name}
+                                              onClose={() => setProfileForConfig(null)} />
+            }
             {openConfirmDialog &&
                 <MythicConfirmDialog open={openConfirmDialog}
                                      title={"No C2 Profiles selected, continue?"}

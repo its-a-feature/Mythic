@@ -14,7 +14,7 @@ import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import {useQuery, gql, useMutation, useLazyQuery} from '@apollo/client';
 import { snackActions } from '../../utilities/Snackbar';
-import {C2ProfileConfigDialog} from './C2ProfileConfigDialog';
+import {C2ProfileConfigDialog, containerWriteFileMutation} from './C2ProfileConfigDialog';
 import { MythicDialog } from '../../MythicComponents/MythicDialog';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -39,15 +39,6 @@ query listC2ProfileFilesQuery($container_name: String!, $path: String){
     error
     files
     folders
-  }
-}
-`;
-export const containerWriteFileMutation = gql`
-mutation setProfileConfiguration($container_name: String!, $file_path: String!, $data: String!) {
-  containerWriteFile(container_name: $container_name, file_path: $file_path, data: $data) {
-    status
-    error
-    filename
   }
 }
 `;

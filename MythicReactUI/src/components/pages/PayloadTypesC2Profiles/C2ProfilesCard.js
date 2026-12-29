@@ -13,7 +13,7 @@ import MenuItem from '@mui/material/MenuItem';
 import MenuList from '@mui/material/MenuList';
 import {useMutation, gql} from '@apollo/client';
 import {C2ProfileOutputDialog} from './C2ProfileOutputDialog';
-import {C2ProfileConfigDialog} from './C2ProfileConfigDialog';
+import {C2ProfileServiceConfigDialog} from './C2ProfileConfigDialog';
 import {C2ProfileStartStopOutputDialog} from './C2ProfileStartStopOutputDialog';
 import {snackActions} from '../../utilities/Snackbar';
 import {C2ProfileSavedInstancesDialog} from './SavedParameterInstancesDialog';
@@ -54,16 +54,6 @@ mutation StartStopProfile($id: Int!, $action: String) {
   }
 }
 `;
-const setProfileConfigMutation = gql`
-mutation setProfileConfiguration($container_name: String!, $file_path: String!, $data: String!) {
-  containerWriteFile(container_name: $container_name, file_path: $file_path, data: $data) {
-    status
-    error
-    filename
-  }
-}
-`;
-
 export function C2ProfilesRow({service, showDeleted}) {
     const [openBuildingDialog, setOpenBuildingDialog] = React.useState(false);
     const [openListFilesDialog, setOpenListFilesDialog] = React.useState(false);
@@ -109,26 +99,6 @@ export function C2ProfilesRow({service, showDeleted}) {
     const [output, setOutput] = React.useState("");
     const [openProfileStartStopDialog, setOpenProfileStartStopDialog] = React.useState(false);
     const [openProfileSavedInstancesDialog, setOpenProfileSavedInstancesDialog] = React.useState(false);
-    const [configSubmit] = useMutation(setProfileConfigMutation, {
-        update: (cache, {data}) => {
-
-        },
-        onError: data => {
-            console.error(data);
-        },
-        onCompleted: data => {
-            //console.log(data);
-            if(data.containerWriteFile.status === "success"){
-                snackActions.success("Updated file");
-            }else{
-                snackActions.error("Error updating: " + data.containerWriteFile.error );
-            }
-        }
-    });
-    const onConfigSubmit = (content) => {
-        //console.log(content)
-        configSubmit({variables: {container_name: service.name, file_path: "config.json", data: content}});
-    }
     const [openDelete, setOpenDeleteDialog] = React.useState(false);
     const [updateDeleted] = useMutation(toggleDeleteStatus, {
         onCompleted: data => {
@@ -342,14 +312,8 @@ export function C2ProfilesRow({service, showDeleted}) {
                     />
                 }
                 {openProfileConfigDialog &&
-                    <MythicDialog fullWidth={true} maxWidth="lg" open={openProfileConfigDialog}
-                                  onClose={()=>{setOpenProfileConfigDialog(false);}}
-                                  innerDialog={<C2ProfileConfigDialog filename={"config.json"}
-                                                                      onConfigSubmit={onConfigSubmit}
-                                                                      container_name={service.name}
-                                                                      onClose={()=>{setOpenProfileConfigDialog(false);}}
-                                                                      profile_id={service.id} />}
-                    />
+                    <C2ProfileServiceConfigDialog profileId={service.id} profileName={service.name}
+                                                  onClose={() => setOpenProfileConfigDialog(false)} />
                 }
                 {openProfileSavedInstancesDialog &&
                     <MythicDialog fullWidth={true} maxWidth="xl" open={openProfileSavedInstancesDialog}
