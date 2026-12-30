@@ -3,13 +3,31 @@ package webcontroller
 import (
 	"net/http"
 
+	"github.com/gin-gonic/gin"
 	"github.com/its-a-feature/Mythic/authentication"
 	"github.com/its-a-feature/Mythic/database"
-
-	"github.com/gin-gonic/gin"
 	databaseStructs "github.com/its-a-feature/Mythic/database/structs"
 	"github.com/its-a-feature/Mythic/logging"
 )
+
+type GetGlobalSettingResponse struct {
+	Status   string         `json:"status"`
+	Error    string         `json:"error"`
+	Settings map[string]any `json:"settings"`
+}
+
+func GetGlobalSettingWebhook(c *gin.Context) {
+	settings, err := database.GetGlobalSettings(c.Request.Context())
+	if err != nil {
+		logging.LogError(err, "Failed to get global settings")
+		c.JSON(http.StatusOK, GetGlobalSettingResponse{
+			Status: "error",
+			Error:  err.Error(),
+		})
+		return
+	}
+	c.JSON(http.StatusOK, GetGlobalSettingResponse{Status: "success", Settings: settings})
+}
 
 type UpdateGlobalSettingsInput struct {
 	Input UpdateGlobalSettings `json:"input" binding:"required"`

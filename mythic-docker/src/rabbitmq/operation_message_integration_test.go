@@ -52,7 +52,7 @@ func TestMutedOperationWarningsPostgres(t *testing.T) {
 	EventingChannel = make(chan EventNotification, 10)
 	t.Cleanup(func() {
 		if err := database.UpdateGlobalSettings(context.Background(), map[string]any{
-			database.NotificationSettingsKey: map[string]any{
+			database.GlobalSettingNotificationsKey: map[string]any{
 				"alert_on_container_down": true, "alert_on_agent_message_error": true, "muted_warning_sources": []any{},
 			},
 		}, 0); err != nil {
@@ -62,7 +62,7 @@ func TestMutedOperationWarningsPostgres(t *testing.T) {
 		unresolvedErrors, EventingChannel = previousErrors, previousEventing
 	})
 	if err := database.UpdateGlobalSettings(t.Context(), map[string]any{
-		database.NotificationSettingsKey: map[string]any{
+		database.GlobalSettingNotificationsKey: map[string]any{
 			"alert_on_container_down": false, "alert_on_agent_message_error": false, "muted_warning_sources": []any{"^muted_source$"},
 		},
 	}, 0); err != nil {

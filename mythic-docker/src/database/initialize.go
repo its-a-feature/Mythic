@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/go-viper/mapstructure/v2"
-
 	"github.com/google/uuid"
 	databaseStructs "github.com/its-a-feature/Mythic/database/structs"
 	"github.com/its-a-feature/Mythic/logging"
@@ -147,8 +145,7 @@ func Initialize() {
 		CreateOperationBotForOperation(newOperation)
 	}
 	initializeMitreAttack()
-	setGlobalSettings()
-	initializeNotificationSettings()
+	initializeGlobalSettings()
 	logging.LogInfo("Database Initialized")
 }
 
@@ -184,89 +181,6 @@ func getNewDbConnection() *sqlx.DB {
 			conn.SetConnMaxLifetime(0)
 			conn.SetConnMaxIdleTime(0)
 			return conn
-		}
-	}
-}
-
-func setGlobalSettings() {
-	globalSetting := []databaseStructs.GlobalSetting{}
-	err := DB.Select(&globalSetting, `SELECT * FROM global_setting`)
-	if err != nil {
-		logging.LogError(err, "Failed to get global settings")
-		return
-	}
-	for defaultKey, _ := range databaseStructs.GlobalSettingDefaultsMap {
-		found := false
-		for i, _ := range globalSetting {
-			if globalSetting[i].Name == defaultKey {
-				found = true // don't change from the defaults, they've already been set or updated
-				// only one we want to make sure to update is the version
-				if defaultKey == "server_config" {
-					serverConfig := databaseStructs.GlobalSettingServerConfig{}
-					savedStructValue := globalSetting[i].Setting.StructValue()
-					err = mapstructure.Decode(savedStructValue, &serverConfig)
-					if err != nil {
-						logging.LogError(err, "Failed to parse saved server_config global setting")
-						break
-					}
-					serverConfig.Version = utils.MythicConfig.ServerVersion
-					// set default values if they weren't in the database version
-					if _, ok := savedStructValue["debug_agent_message"]; !ok {
-						serverConfig.DebugAgentMessage = utils.MythicConfig.DebugAgentMessage
-					}
-					if _, ok := savedStructValue["allow_invite_links"]; !ok {
-						serverConfig.DebugAgentMessage = utils.MythicConfig.MythicServerAllowInviteLinks
-					}
-					if _, ok := savedStructValue["allow_webhooks_on_new_callbacks"]; !ok {
-						serverConfig.DebugAgentMessage = utils.MythicConfig.MythicServerAllowWebhooksOnNewCallbacks
-					}
-					newSetting := databaseStructs.MythicJSONText{}
-					err = newSetting.Scan(serverConfig)
-					if err != nil {
-						logging.LogError(err, "Failed to scan server_config global setting into MythicJSONText")
-					}
-					globalSetting[i].Setting = newSetting
-					_, err = DB.NamedExec(`UPDATE global_setting SET setting=:setting WHERE id=:id`, globalSetting[i])
-					if err != nil {
-						logging.LogError(err, "Failed to update global setting")
-					}
-				}
-				break
-			}
-		}
-		if !found {
-			newGlobalSetting := databaseStructs.GlobalSetting{
-				Name: defaultKey,
-			}
-			switch defaultKey {
-			case "server_config":
-				newSetting := databaseStructs.MythicJSONText{}
-				err = newSetting.Scan(databaseStructs.GlobalSettingServerConfig{
-					Name:                        utils.MythicConfig.GlobalServerName,
-					DebugAgentMessage:           utils.MythicConfig.DebugAgentMessage,
-					Version:                     utils.MythicConfig.ServerVersion,
-					AllowInviteLinks:            utils.MythicConfig.MythicServerAllowInviteLinks,
-					AllowWebhooksOnNewCallbacks: utils.MythicConfig.MythicServerAllowWebhooksOnNewCallbacks,
-				})
-				if err != nil {
-					logging.LogError(err, "Failed to marshal struct into databaseStructs.MythicJSONText")
-				}
-				newGlobalSetting.Setting = newSetting
-			case "preferences":
-				newSetting := databaseStructs.MythicJSONText{}
-				err = newSetting.Scan(map[string]interface{}{})
-				if err != nil {
-					logging.LogError(err, "Failed to marshal struct into databaseStructs.MythicJSONText")
-				}
-				newGlobalSetting.Setting = newSetting
-			}
-			_, err = DB.NamedExec(`INSERT INTO global_setting 
-				("name", setting)
-				VALUES
-				(:name, :setting)`, newGlobalSetting)
-			if err != nil {
-				logging.LogError(err, "Failed to update global setting", "name", newGlobalSetting.Name, "setting", newGlobalSetting.Setting)
-			}
 		}
 	}
 }

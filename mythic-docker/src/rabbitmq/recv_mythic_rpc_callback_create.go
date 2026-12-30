@@ -151,53 +151,13 @@ func MythicRPCCallbackCreate(input MythicRPCCallbackCreateMessage, authContext R
 			callback.ProcessShortName = processPieces.PathPieces[len(processPieces.PathPieces)-1]
 		}
 	}
-	transaction, err := database.DB.Beginx()
-	if err != nil {
-		logging.LogError(err, "Failed to begin transaction")
-		response.Error = err.Error()
-		return response
-	}
-	defer transaction.Rollback()
-	// Serialize enrollment with payload/operation revocation and check it in the
-	// same transaction as callback insertion, including Push-C2/RPC creation.
-	var payloadID int
-	err = transaction.Get(&payloadID, `SELECT 
-    p.id 
-	FROM payload p
- 	JOIN operation o ON o.id=p.operation_id
- 	WHERE p.id=$1 AND p.operation_id=$2 AND NOT p.deleted
- 	AND p.callback_allowed AND NOT o.complete FOR SHARE OF p, o`, payload.ID, authContext.OperationID)
-	if err != nil {
-		response.Error = "callback creation is not allowed"
-		return response
-	}
 	if authContext.EventStepInstanceID > 0 {
 		callback.EventStepInstanceID.Valid = true
 		callback.EventStepInstanceID.Int64 = int64(authContext.EventStepInstanceID)
 	}
-	statement, err := transaction.PrepareNamed(`
-			INSERT INTO callback 
-			( host, pid, ip, extra_info, sleep_info, external_ip, integrity_level, os, domain, architecture, process_name, registered_payload_id, 
-				operation_id, enc_key, dec_key, operator_id, active, crypto_type, description, agent_callback_id, "user", eventstepinstance_id,
-			 process_short_name, cwd, impersonation_context)
-			VALUES ( :host, :pid, :ip, :extra_info, :sleep_info, :external_ip, :integrity_level, :os, :domain, :architecture, :process_name, :registered_payload_id, 
-				:operation_id, :enc_key, :dec_key, :operator_id, :active, :crypto_type, :description, :agent_callback_id, :user, :eventstepinstance_id,
-			        :process_short_name, :cwd, :impersonation_context) 
-			RETURNING *`)
+	// try to create the callback within the limits of the callback_spam global settings
+	err = enrollCallback(&callback, input.PayloadUUID)
 	if err != nil {
-		logging.LogError(err, "Failed to create callback in database in MythicRPCCallbackCreate")
-		response.Error = err.Error()
-		return response
-	}
-	err = statement.Get(&callback, callback)
-	if err != nil {
-		logging.LogError(err, "Failed to get back callback ID after creating new entry in database")
-		response.Error = err.Error()
-		return response
-	}
-	err = transaction.Commit()
-	if err != nil {
-		logging.LogError(err, "Failed to commit transaction of creating new callback")
 		response.Error = err.Error()
 		return response
 	}

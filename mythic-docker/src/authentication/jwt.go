@@ -60,8 +60,7 @@ var (
  		operator.creation_time "operator.creation_time"
 		FROM apitokens 
 		JOIN operator ON apitokens.operator_id = operator.id
-		WHERE apitokens.token_value=$1 AND operator.active=true AND operator.deleted=false
-		AND apitokens.active=true AND apitokens.deleted=false AND apitokens.operation_id IS NOT NULL
+		WHERE apitokens.token_value=$1 AND apitokens.operation_id IS NOT NULL
 		AND (operator.admin OR EXISTS(SELECT 1 FROM operatoroperation m
 		 WHERE m.operator_id=operator.id AND m.operation_id=apitokens.operation_id))
 		LIMIT 1`
@@ -75,11 +74,15 @@ func getAPITokenFromDB(c *gin.Context, tokenString string) (databaseStructs.Apit
 	}
 	databaseApiToken := databaseStructs.Apitokens{}
 	hashedTokenValue := authorization.HashAPITokenValue(tokenString)
-	if err := database.DB.Get(&databaseApiToken, SQLGetIDForActiveToken, hashedTokenValue); err != nil {
+	err := database.DB.Get(&databaseApiToken, SQLGetIDForActiveToken, hashedTokenValue)
+	if errors.Is(err, sql.ErrNoRows) {
+		logging.LogError(err, "Unknown apitoken")
+		return databaseApiToken, ErrBearerInvalidValue
+	}
+	if err != nil {
 		logging.LogError(err, "Failed to get apitoken from database")
 		return databaseApiToken, err
 	}
-	c.Set(ContextKeyAPIToken, databaseApiToken)
 	return databaseApiToken, nil
 }
 
@@ -89,18 +92,36 @@ func validateAndSetAPITokenContext(c *gin.Context, tokenString string) error {
 		return err
 	}
 	if !databaseApiToken.Active {
-		go rabbitmq.SendAllOperationsMessage(fmt.Sprintf("Deactivated APIToken, %s, for user %s (%s) attempted to be used",
-			databaseApiToken.Name, databaseApiToken.Operator.Username, databaseApiToken.Operator.AccountType),
-			int(databaseApiToken.Operator.CurrentOperationID.Int64), databaseApiToken.Name+fmt.Sprintf("%d", databaseApiToken.ID)+databaseApiToken.Operator.Username,
+		fmtMsg := fmt.Sprintf("Deactivated APIToken, %s, for user %s (%s) attempted to be used",
+			databaseApiToken.Name, databaseApiToken.Operator.Username, databaseApiToken.Operator.AccountType)
+		go rabbitmq.SendAllOperationsMessage(fmtMsg, int(databaseApiToken.Operator.CurrentOperationID.Int64),
+			databaseApiToken.Name+fmt.Sprintf("%d", databaseApiToken.ID)+databaseApiToken.Operator.Username,
 			database.MESSAGE_LEVEL_API, true)
-		return errors.New("Deactivated APIToken attempted to be used")
+		return errors.New(fmtMsg)
 	}
 	if databaseApiToken.Deleted {
-		go rabbitmq.SendAllOperationsMessage(fmt.Sprintf("Deleted APIToken, \"%s\", for user %s (%s) attempted to be used",
-			databaseApiToken.Name, databaseApiToken.Operator.Username, databaseApiToken.Operator.AccountType),
-			int(databaseApiToken.Operator.CurrentOperationID.Int64), databaseApiToken.Name+fmt.Sprintf("%d", databaseApiToken.ID)+databaseApiToken.Operator.Username,
+		fmtMsg := fmt.Sprintf("Deleted APIToken, \"%s\", for user %s (%s) attempted to be used",
+			databaseApiToken.Name, databaseApiToken.Operator.Username, databaseApiToken.Operator.AccountType)
+		go rabbitmq.SendAllOperationsMessage(fmtMsg, int(databaseApiToken.Operator.CurrentOperationID.Int64),
+			databaseApiToken.Name+fmt.Sprintf("%d", databaseApiToken.ID)+databaseApiToken.Operator.Username,
 			database.MESSAGE_LEVEL_API, true)
-		return errors.New("Deleted APIToken attempted to be used")
+		return errors.New(fmtMsg)
+	}
+	if databaseApiToken.Operator.Deleted {
+		fmtMsg := fmt.Sprintf("APIToken, \"%s\", for deleted user %s (%s) attempted to be used",
+			databaseApiToken.Name, databaseApiToken.Operator.Username, databaseApiToken.Operator.AccountType)
+		go rabbitmq.SendAllOperationsMessage(fmtMsg, int(databaseApiToken.Operator.CurrentOperationID.Int64),
+			databaseApiToken.Name+fmt.Sprintf("%d", databaseApiToken.ID)+databaseApiToken.Operator.Username,
+			database.MESSAGE_LEVEL_API, true)
+		return errors.New(fmtMsg)
+	}
+	if !databaseApiToken.Operator.Active {
+		fmtMsg := fmt.Sprintf("APIToken, \"%s\", for inactive user %s (%s) attempted to be used",
+			databaseApiToken.Name, databaseApiToken.Operator.Username, databaseApiToken.Operator.AccountType)
+		go rabbitmq.SendAllOperationsMessage(fmtMsg, int(databaseApiToken.Operator.CurrentOperationID.Int64),
+			databaseApiToken.Name+fmt.Sprintf("%d", databaseApiToken.ID)+databaseApiToken.Operator.Username,
+			database.MESSAGE_LEVEL_API, true)
+		return errors.New(fmtMsg)
 	}
 	source := c.GetHeader("MythicSource")
 	if source == "web" {
@@ -150,7 +171,7 @@ func GetClaims(c *gin.Context) (*mythicjwt.CustomClaims, error) {
 	if strings.HasPrefix(tokenString, authorization.APITokenValuePrefix) {
 		err = validateAndSetAPITokenContext(c, tokenString)
 		if err != nil {
-			logging.LogError(err, "failed to validate and set apitoken")
+			logging.LogError(err, "failed to validate and set apitoken context")
 			return nil, err
 		}
 		if existingClaims, exists := c.Get(ContextKeyClaims); exists {

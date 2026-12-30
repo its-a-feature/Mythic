@@ -80,9 +80,8 @@ func handleAgentMessageCheckin(incoming *map[string]interface{}, UUIDInfo *cache
 		SourceScopes: []string{authz.SCOPE_CALLBACK_WRITE, authz.SCOPE_PAYLOAD_READ, authz.SCOPE_TAG_WRITE},
 	})
 	if !mythicRPCCallbackCreateMessageResponse.Success {
-		errorString := fmt.Sprintf("Failed to create new callback in MythicRPCCallbackCreate: %s", mythicRPCCallbackCreateMessageResponse.Error)
-		logging.LogError(nil, errorString)
-		return nil, errors.New(errorString)
+		logging.LogError(nil, mythicRPCCallbackCreateMessageResponse.Error)
+		return nil, errors.New(mythicRPCCallbackCreateMessageResponse.Error)
 	}
 	response := map[string]any{}
 	response["id"] = mythicRPCCallbackCreateMessageResponse.AgentCallbackID

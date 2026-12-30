@@ -83,9 +83,8 @@ type cachedUUIDInfo struct {
 	CallbackDisplayID            int `json:"callback_display_id" db:"display_id"`
 	OperationID                  int `json:"operation_id" db:"operation_id"`
 	// Active - tracking if the callback is active or not in a cached way
-	Active                     bool
-	TriggerOnCheckinAfterTime  int  `json:"trigger_on_checkin_after_time"`
-	CallbackAllowedFromPayload bool `json:"callback_allowed_from_payload"`
+	Active                    bool
+	TriggerOnCheckinAfterTime int `json:"trigger_on_checkin_after_time"`
 	// EdgeId - tracking the edge id for this callback to make sure it's updated as needed
 	EdgeId int
 }
@@ -259,12 +258,6 @@ func updateCachedCallbackCheckin(uuidInfo *cachedUUIDInfo, updateCheckinTime boo
 	}
 }
 
-func (cache *cachedUUIDInfo) callbackAllowedFromPayload() bool {
-	cache.stateMutex.RLock()
-	defer cache.stateMutex.RUnlock()
-	return cache.CallbackAllowedFromPayload
-}
-
 func MarkCallbackInfoInactive(callbackID int) {
 	cachedUUIDInfoMapMutex.Lock()
 	defer cachedUUIDInfoMapMutex.Unlock()
@@ -286,17 +279,6 @@ func UpdateCallbackInfoTriggerOnCheckin(callbackID int, triggerOnCheckinAfterTim
 			uuidInfo.TriggerOnCheckinAfterTime = triggerOnCheckinAfterTime
 			uuidInfo.stateMutex.Unlock()
 			return
-		}
-	}
-}
-func UpdatePayloadInfoCallbackAllowed(payloadID int, callbackAllowed bool) {
-	cachedUUIDInfoMapMutex.Lock()
-	defer cachedUUIDInfoMapMutex.Unlock()
-	for _, uuidInfo := range cachedUUIDInfoMap {
-		if uuidInfo.PayloadID == payloadID && uuidInfo.UUIDType != UUIDTYPECALLBACK {
-			uuidInfo.stateMutex.Lock()
-			uuidInfo.CallbackAllowedFromPayload = callbackAllowed
-			uuidInfo.stateMutex.Unlock()
 		}
 	}
 }
@@ -739,26 +721,8 @@ func recursiveProcessAgentMessage(agentMessageInput *AgentMessageRawInput) recur
 	if err != nil {
 		errorMessage := err.Error() + "\n"
 		errorMessage += fmt.Sprintf("Connection from %s via %s\n", agentMessageInput.RemoteIP, agentMessageInput.C2Profile)
-		if uuidInfo != nil {
-			go SendAgentMessageError(errorMessage, uuidInfo.OperationID, "agent_message_lookup_"+messageUUID.String())
-		}
 		logging.LogError(err, errorMessage)
 		instanceResponse.Err = errors.New(errorMessage)
-		return instanceResponse
-	}
-	if !uuidInfo.callbackAllowedFromPayload() {
-		payload := databaseStructs.Payload{}
-		err = database.DB.Get(&payload, `SELECT
-			payload.description, 
-			filemeta.filename "filemeta.filename"
-			FROM payload
-			JOIN filemeta on payload.file_id = filemeta.id
-			WHERE payload.uuid=$1`, messageUUID.String())
-		errorMessage := fmt.Sprintf("Payload (%s) - %s\n", string(payload.Filemeta.Filename), payload.Description)
-		errorMessage += fmt.Sprintf("Registered as not allowing new callbacks, so messages are blocked. If this isn't intended, allow this from the payloads page.\n")
-		errorMessage += fmt.Sprintf("Connection from %s via %s\n", agentMessageInput.RemoteIP, agentMessageInput.C2Profile)
-		go SendAgentMessageError(errorMessage, uuidInfo.OperationID, "agent_message_payload_"+messageUUID.String())
-		instanceResponse.Err = errors.New("can't generate callback from payload")
 		return instanceResponse
 	}
 	messageProcessingAuthContext := getMessageProcessingAuthContext(uuidInfo, agentMessageInput.AuthContext)
@@ -853,7 +817,6 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 		WHERE callback.agent_callback_id=$1`, messageUUID); err == nil {
 		// we are looking at a callback
 		newCache.UUID = messageUUID
-		newCache.CallbackAllowedFromPayload = true
 		newCache.UUIDType = UUIDTYPECALLBACK
 		newCache.PayloadID = callback.Payload.ID
 		newCache.PayloadUUID = callback.Payload.UuID
@@ -876,7 +839,7 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 		newCache.Active = callback.Active
 	} else if err = database.DB.Get(&payload, `SELECT
 		payload.id, payload.operation_id,
-		payload.deleted, payload.description, payload.uuid, payload.callback_allowed,
+		payload.deleted, payload.description, payload.uuid,
 		payloadtype.id "payloadtype.id",
 		payloadtype.name "payloadtype.name", 
 		payloadtype.mythic_encrypts "payloadtype.mythic_encrypts",
@@ -889,7 +852,6 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 		// we're looking at a payload message
 		newCache.UUID = messageUUID
 		newCache.UUIDType = UUIDTYPEPAYLOAD
-		newCache.CallbackAllowedFromPayload = payload.CallbackAllowed
 		newCache.PayloadID = payload.ID
 		newCache.PayloadUUID = payload.UuID
 		newCache.PayloadTypeID = payload.Payloadtype.ID
@@ -957,7 +919,6 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 		payload.id "payload.id",
 		payload.uuid "payload.uuid",
 		payload.operation_id "payload.operation_id",
-		payload.callback_allowed "payload.callback_allowed",
 		payloadtype.id "payload.payloadtype.id", 
 		payloadtype.name "payload.payloadtype.name", 
 		payloadtype.mythic_encrypts "payload.payloadtype.mythic_encrypts",
@@ -970,7 +931,6 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 		WHERE staginginfo.staging_uuid=$1`, messageUUID); err == nil {
 		// we're looking at a staging message
 		newCache.UUID = messageUUID
-		newCache.CallbackAllowedFromPayload = stager.Payload.CallbackAllowed
 		newCache.UUIDType = UUIDTYPESTAGING
 		newCache.StagingEncKey = stager.EncKey
 		newCache.StagingDecKey = stager.DecKey
@@ -997,6 +957,9 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 		errorMessage += fmt.Sprintf("%s is likely a Callback or Payload from a Mythic instance that was deleted or had the database reset.\n", messageUUID)
 		return &newCache, errors.New(errorMessage)
 	}
+	if err := validatePayloadAndStagingCanCreateCallbacks(&newCache); err != nil {
+		return &newCache, err
+	}
 	if newCache.TranslationContainerID > 0 {
 		if err := database.DB.Get(&newCache.TranslationContainerName, `SELECT
 		"name"
@@ -1005,9 +968,6 @@ func LookupEncryptionData(c2profile string, messageUUID string, updateCheckinTim
 			logging.LogError(err, "Tried to fetch translation container name")
 			return &newCache, nil
 		}
-	}
-	if err := validatePayloadAndStagingCanCreateCallbacks(&newCache); err != nil {
-		return &newCache, err
 	}
 	uuidInfo, alreadyCached := cacheUUIDInfo(c2profile, messageUUID, &newCache)
 	if alreadyCached {
@@ -1379,7 +1339,7 @@ func validatePayloadAndStagingCanCreateCallbacks(info *cachedUUIDInfo) error {
 		return err
 	}
 	if !allowed {
-		return errors.New("payload enrollment has been revoked")
+		return errors.New(fmt.Sprintf("Payload UUID '%s' not allowed to create callbacks", info.PayloadUUID))
 	}
 	return nil
 }

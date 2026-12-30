@@ -54,7 +54,7 @@ var (
 func generateRandomPassword(passwordLength int) (string, error) {
 	chars := []rune("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
 	var b strings.Builder
-	for i := 0; i < passwordLength; i++ {
+	for range passwordLength {
 		nBig, err := rand.Int(rand.Reader, big.NewInt(int64(len(chars))))
 		if err != nil {
 			logging.LogError(err, "[-] Failed to generate random number for password generation\n")

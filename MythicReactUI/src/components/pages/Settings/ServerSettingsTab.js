@@ -23,13 +23,15 @@ const behaviorSettings = [
     {name: 'allow_webhooks_on_new_callbacks', label: 'New callback webhooks', description: 'Send webhook notifications when new callbacks arrive.'},
 ];
 
+const callbackSpamSettings = [
+    {name: 'callback_spam_protection_seconds', label: 'Window in seconds'},
+    {name: 'callback_spam_protection_limit', label: 'Callbacks per payload'},
+];
+
 const warningSettings = [
     {name: 'alert_on_container_down', label: 'Container outage warnings', description: 'Raise a warning when a container goes offline.'},
     {name: 'alert_on_agent_message_error', label: 'Agent message processing warnings', description: 'Raise a warning when Mythic encounters an error processing an agent message.'},
 ];
-
-const callbackTemplateExample = 'Callback #{{display_id}} — {{user}}@{{host}} ({{os}}, PID {{pid}})';
-const callbackMessageExample = 'Callback #42 — alex@WORKSTATION-07 (Windows, PID 812)';
 
 export function ServerSettingsTab({settings, refreshSettings}) {
     const [serverConfig, setServerConfig] = React.useState({
@@ -37,6 +39,8 @@ export function ServerSettingsTab({settings, refreshSettings}) {
         debug_agent_message: false,
         allow_invite_links: false,
         allow_webhooks_on_new_callbacks: true,
+        callback_spam_protection_seconds: 0,
+        callback_spam_protection_limit: 0,
         ...settings.server_config,
     });
     const notifications = settings.notifications ?? {};
@@ -66,7 +70,16 @@ export function ServerSettingsTab({settings, refreshSettings}) {
             return;
         }
 
-        const updatedSettings = {server_config: serverConfig, preferences};
+        const updatedServerConfig = {...serverConfig};
+        for (const {name, label} of callbackSpamSettings) {
+            const value = serverConfig[name];
+            if (!/^\d+$/.test(String(value)) || Number(value) < 0) {
+                setSaveError(`${label} must be a whole number >= 0. Use 0 to disable`);
+                return;
+            }
+            updatedServerConfig[name] = Number(value);
+        }
+        const updatedSettings = {server_config: updatedServerConfig, preferences};
         if (Object.keys(notificationEdits).length > 0) {
             updatedSettings.notifications = {...notificationEdits};
             const sources = notificationEdits.muted_warning_sources;
@@ -113,6 +126,17 @@ export function ServerSettingsTab({settings, refreshSettings}) {
                                 onChange={(_, checked) => setServerConfig((current) => ({...current, [name]: checked}))} />
                     } />
                 ))}
+                <MythicFormField label="Callback spam protection"
+                                 description="Set both values above zero to enable. When a payload reaches the limit within the window, its next callback attempt is blocked.">
+                    <MythicFormGrid>
+                        {callbackSpamSettings.map(({name, label}) => (
+                            <TextField key={name} label={label} type="number" size="small" fullWidth disabled={saving}
+                                       inputProps={{min: 0, step: 1}}
+                                       value={serverConfig[name]}
+                                       onChange={(event) => setServerConfig((current) => ({...current, [name]: event.target.value}))} />
+                        ))}
+                    </MythicFormGrid>
+                </MythicFormField>
             </MythicDialogSection>
             <MythicDialogSection title="Notifications" className={"flex flex-column gap-5"}>
                 <MythicFormField label="New callback message" description="Shown in the toast and Event Feed. Clear the message to restore the default.">
