@@ -15,6 +15,7 @@ import {MythicAgentSVGIcon} from "../../MythicComponents/MythicAgentSVGIcon";
 import MythicTextField from "../../MythicComponents/MythicTextField";
 import SearchIcon from '@mui/icons-material/Search';
 import InputAdornment from '@mui/material/InputAdornment';
+import Split from 'react-split';
 
 const GET_Payload_Types = gql`
 query getCommands($payloadType: String!) {
@@ -144,11 +145,16 @@ export function Step3SelectCommands(props){
     const hasHoveredCommand = hoveredCommand?.cmd !== undefined;
     const commandReason = hoveredCommand?.reason || "This command can be included or removed as needed";
     return (
-        <div className="mythic-create-flow-shell flex flex-column gap-6 h-full min-h-0">
-            <div className="mythic-create-flow-content flex flex-fill flex-column gap-6 min-h-0 overflow-hidden">
-                <div className="mythic-create-builder-split flex-fill gap-6 min-h-0 overflow-hidden grid" style={{gridTemplateColumns: "minmax(0, 0.6fr) minmax(18rem, 0.4fr)"}}>
-                    <section className="mythic-create-section p-6 flex flex-column gap-5 mythic-create-section-fill flex-fill mythic-create-section-plain bg-transparent border-none min-h-0 min-w-0 overflow-hidden rounded bg-surface-muted border-subtle">
-                        <div className="mythic-create-subsection p-5 flex flex-column gap-4 min-h-0 min-w-0 rounded bg-surface border-subtle" style={{flex: "0 0 auto"}}>
+        <div className="flex flex-column gap-4 h-full min-h-0">
+            <Split direction="horizontal"
+                   sizes={[60, 40]}
+                   minSize={0}
+                   gutterSize={0}
+                   className="flex flex-fill min-h-0 overflow-hidden"
+            >
+                <div className="min-w-0 overflow-hidden">
+                    <section className="mythic-create-section p-4 flex flex-column gap-5 h-full overflow-auto">
+                        <div className="mythic-create-subsection p-5 flex flex-column flex-none gap-4 min-w-0 rounded bg-surface border-subtle">
                             <div className="mythic-create-agent-summary items-start flex gap-6 min-w-0">
                                 <div className="mythic-create-agent-icon items-center flex justify-center rounded bg-neutral-1 border-subtle">
                                     <MythicAgentSVGIcon payload_type={props.buildOptions.payload_type} style={{width: "100%", height: "100%", objectFit: "contain"}} />
@@ -176,7 +182,7 @@ export function Step3SelectCommands(props){
                                     </Typography>
                                 </div>
                             </div>
-                            <div style={{flexGrow: 1, minHeight: 0, overflow: "hidden", display: "flex"}}>
+                            <div className="flex flex-fill min-h-0 overflow-hidden">
                                 <CommandTransferSelect commands={commandOptions}
                                                        payload_type={props.buildOptions["payload_type"]}
                                                        first={props.first} last={props.last}
@@ -184,10 +190,10 @@ export function Step3SelectCommands(props){
                                                        setHoveredCommand={setHoveredCommand}/>
                             </div>
                         </div>
-
                     </section>
-
-                    <section className="mythic-create-section p-6 flex flex-column gap-5 mythic-create-section-fill flex-fill mythic-create-section-plain bg-transparent border-none min-h-0 min-w-0 overflow-hidden rounded bg-surface-muted border-subtle">
+                </div>
+                <div className="min-w-0 overflow-hidden">
+                    <section className="mythic-create-section p-4 flex flex-column gap-5 h-full overflow-auto">
                         <div className="mythic-create-subsection p-5 flex flex-column gap-4 min-h-0 min-w-0 rounded bg-surface border-subtle">
                             <Typography component="div" className="mythic-create-section-title text-sm font-800 leading-125 text-primary">
                                 Hovered command details
@@ -252,7 +258,7 @@ export function Step3SelectCommands(props){
                         </div>
                     </section>
                 </div>
-            </div>
+            </Split>
             {openConfirmDialog &&
                 <MythicConfirmDialog open={openConfirmDialog}
                                      title={"No exit command selected, continue?"}
@@ -260,15 +266,12 @@ export function Step3SelectCommands(props){
                                      acceptText="Accept"
                                      onSubmit={acceptConfirm} />
             }
-            <div className="mythic-create-flow-footer flex-none">
-                <CreatePayloadNavigationButtons
-                    first={props.first}
-                    last={props.last}
-                    canceled={canceled}
-                    finished={finished}
-                />
-                <br/><br/>
-            </div>
+            <CreatePayloadNavigationButtons
+                first={props.first}
+                last={props.last}
+                canceled={canceled}
+                finished={finished}
+            />
         </div>
     );
 }

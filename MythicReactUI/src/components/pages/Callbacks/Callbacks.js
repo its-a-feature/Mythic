@@ -10,7 +10,6 @@ import {MythicDialog} from "../../MythicComponents/MythicDialog";
 import {ImportCallbackConfigDialog} from "./ImportCallbackConfigDialog";
 import {reorder} from "../../MythicComponents/MythicDraggableList";
 import Paper from '@mui/material/Paper';
-import {MythicStyledTooltip} from "../../MythicComponents/MythicStyledTooltip";
 import {useTheme} from '@mui/material/styles';
 
 export const getCallbackIdFromClickedTab = (tabId) => {

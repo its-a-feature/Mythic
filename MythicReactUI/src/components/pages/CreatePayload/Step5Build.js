@@ -13,6 +13,7 @@ import {ConfigurationSummary, GetGroupedParameters} from "./Step1SelectOS";
 import MenuBookIcon from '@mui/icons-material/MenuBook';
 import DriveFileRenameOutlineIcon from '@mui/icons-material/DriveFileRenameOutline';
 import {MythicStyledTooltip} from "../../MythicComponents/MythicStyledTooltip";
+import Split from 'react-split';
 
 const create_payload = gql`
  mutation createPayloadMutation($payload: String!) {
@@ -23,6 +24,17 @@ const create_payload = gql`
   }
 }
  `;
+
+function preventEmptySplitDrag(event){
+    const gutter = event.target;
+    // Split.js needs a nonzero combined pane width to calculate the drag.
+    if(gutter.parentElement === event.currentTarget && gutter.classList.contains("gutter-horizontal") &&
+        gutter.previousElementSibling.getBoundingClientRect().width === 0 &&
+        gutter.nextElementSibling.getBoundingClientRect().width === 0){
+        event.stopPropagation();
+    }
+}
+
 export function Step5Build(props){
     const [fromNow, setFromNow] = React.useState( (getSkewedNow().toISOString()));
     const [filename, setFilename] = React.useState("");
@@ -202,8 +214,8 @@ export function Step5Build(props){
     }
 
     return (
-        <div className="mythic-create-flow-shell flex flex-column gap-6 h-full min-h-0">
-            <div className="mythic-create-flow-content flex flex-fill flex-column gap-6 min-h-0 overflow-hidden">
+        <div className="flex flex-column gap-6 h-full min-h-0">
+            <div className="flex flex-fill flex-column gap-6 min-h-0 overflow-hidden">
                 <div className="mythic-create-selection-grid flex-none gap-6 min-w-0 grid">
                     <section className="mythic-create-section p-6 flex flex-column gap-5 min-h-0 min-w-0 overflow-hidden rounded bg-surface-muted border-subtle">
                         <div className="mythic-create-agent-summary items-start flex gap-6 min-w-0">
@@ -247,65 +259,75 @@ export function Step5Build(props){
                     </section>
                 </div>
 
-                <div className="mythic-create-builder-split flex-fill gap-6 mythic-create-builder-split-three min-h-0 overflow-hidden grid">
-                    <section className="mythic-create-section p-6 flex flex-column gap-5 mythic-create-section-scroll min-h-0 min-w-0 overflow-hidden overflow-auto rounded bg-surface-muted border-subtle">
-                        <Typography component="div" className="mythic-create-section-title text-sm font-800 leading-125 text-primary" style={{textAlign: "center"}}>
-                            Build parameter configuration
-                            <MythicStyledTooltip title={"Edit Build Parameters"}>
-                                <MythicActionButton iconOnly appearance="raised" colorMode="hover" tone="info" size="small" onClick={() => props.moveToStep(1)}>
-                                    <DriveFileRenameOutlineIcon />
-                                </MythicActionButton>
-                            </MythicStyledTooltip>
-                        </Typography>
-                        <ConfigurationSummary buildParameters={props.buildOptions[1].parameters} os={props.buildOptions[1].os} />
-                    </section>
-                    <section className="mythic-create-section p-6 flex flex-column gap-5 mythic-create-section-scroll min-h-0 min-w-0 overflow-hidden overflow-auto rounded bg-surface-muted border-subtle">
-                        <Typography component="div" className="mythic-create-section-title text-sm font-800 leading-125 text-primary" style={{textAlign: "center"}}>
-                            Command selection
-                            <MythicStyledTooltip title={"Edit Commands"}>
-                                <MythicActionButton iconOnly appearance="raised" colorMode="hover" tone="info" size="small" onClick={() => props.moveToStep(2)}>
-                                    <DriveFileRenameOutlineIcon />
-                                </MythicActionButton>
-                            </MythicStyledTooltip>
-                        </Typography>
-                        {props.buildOptions[2]?.map(c => (
-                            <div key={c} style={{display: "flex", alignItems: "center", justifyContent: "space-between"}}>
-                                {c}
-                                <MythicActionButton iconOnly appearance="raised" colorMode="hover" tone="info" size="small" onClick={(e) => e.stopPropagation()}
-                                            href={"/docs/" + props.buildOptions[1].payload_type.toLowerCase() + "/commands/" + c + "/"}
-                                            style={{marginLeft: "10px", float: "right"}} target="_blank">
-                                    <MenuBookIcon fontSize="small"/>
-                                </MythicActionButton>
-                            </div>
-                        ))}
-
-                    </section>
-                    <section className="mythic-create-section p-6 flex flex-column gap-5 mythic-create-section-scroll min-h-0 min-w-0 overflow-hidden overflow-auto rounded bg-surface-muted border-subtle">
-                        <Typography component="div" className="mythic-create-section-title text-sm font-800 leading-125 text-primary" style={{textAlign: "center"}}>
-                            C2 configuration
-                            <MythicStyledTooltip title={"Edit C2 Parameters"}>
-                                <MythicActionButton iconOnly appearance="raised" colorMode="hover" tone="info" size="small" onClick={() => props.moveToStep(3)}>
-                                    <DriveFileRenameOutlineIcon />
-                                </MythicActionButton>
-                            </MythicStyledTooltip>
-                        </Typography>
-                        {props.buildOptions[3]?.c2?.map( (c, index) => (
-                            <ConfigurationSummary key={c.name + index} buildParameters={c.c2profileparameters}
-                                                  os={props.buildOptions[1].os} c2_name={c.name} />
-                        ))}
-                    </section>
-                </div>
+                <Split direction="horizontal"
+                       sizes={[30, 30, 40]}
+                       minSize={0}
+                       gutterSize={0}
+                       snapOffset={0}
+                       onMouseDownCapture={preventEmptySplitDrag}
+                       onTouchStartCapture={preventEmptySplitDrag}
+                       className="flex flex-fill min-h-0 overflow-hidden"
+                >
+                    <div className="min-w-0 overflow-hidden">
+                        <section className="mythic-create-section p-6 flex flex-column gap-5 h-full overflow-auto rounded bg-surface-muted border-subtle">
+                            <Typography component="div" className="text-center text-sm font-800 leading-125 text-primary">
+                                Build parameter configuration
+                                <MythicStyledTooltip title={"Edit Build Parameters"}>
+                                    <MythicActionButton iconOnly appearance="raised" colorMode="hover" tone="info" size="small" onClick={() => props.moveToStep(1)}>
+                                        <DriveFileRenameOutlineIcon />
+                                    </MythicActionButton>
+                                </MythicStyledTooltip>
+                            </Typography>
+                            <ConfigurationSummary buildParameters={props.buildOptions[1].parameters} os={props.buildOptions[1].os} />
+                        </section>
+                    </div>
+                    <div className="min-w-0 overflow-hidden">
+                        <section className="mythic-create-section p-6 flex flex-column gap-5 h-full overflow-auto rounded bg-surface-muted border-subtle">
+                            <Typography component="div" className="text-center text-sm font-800 leading-125 text-primary">
+                                Command selection
+                                <MythicStyledTooltip title={"Edit Commands"}>
+                                    <MythicActionButton iconOnly appearance="raised" colorMode="hover" tone="info" size="small" onClick={() => props.moveToStep(2)}>
+                                        <DriveFileRenameOutlineIcon />
+                                    </MythicActionButton>
+                                </MythicStyledTooltip>
+                            </Typography>
+                            {props.buildOptions[2]?.map(c => (
+                                <div key={c} className="flex items-center justify-between">
+                                    {c}
+                                    <MythicActionButton iconOnly appearance="raised" colorMode="hover" tone="info" size="small" onClick={(e) => e.stopPropagation()}
+                                                href={"/docs/" + props.buildOptions[1].payload_type.toLowerCase() + "/commands/" + c + "/"}
+                                                style={{marginLeft: "10px", float: "right"}} target="_blank">
+                                        <MenuBookIcon fontSize="small"/>
+                                    </MythicActionButton>
+                                </div>
+                            ))}
+                        </section>
+                    </div>
+                    <div className="min-w-0 overflow-hidden">
+                        <section className="mythic-create-section p-6 flex flex-column gap-5 h-full overflow-auto rounded bg-surface-muted border-subtle">
+                            <Typography component="div" className="text-center text-sm font-800 leading-125 text-primary">
+                                C2 configuration
+                                <MythicStyledTooltip title={"Edit C2 Parameters"}>
+                                    <MythicActionButton iconOnly appearance="raised" colorMode="hover" tone="info" size="small" onClick={() => props.moveToStep(3)}>
+                                        <DriveFileRenameOutlineIcon />
+                                    </MythicActionButton>
+                                </MythicStyledTooltip>
+                            </Typography>
+                            {props.buildOptions[3]?.c2?.map( (c, index) => (
+                                <ConfigurationSummary key={c.name + index} buildParameters={c.c2profileparameters}
+                                                      os={props.buildOptions[1].os} c2_name={c.name} />
+                            ))}
+                        </section>
+                    </div>
+                </Split>
             </div>
 
-            <div className="mythic-create-flow-footer flex-none">
-                <CreatePayloadNavigationButtons
-                    first={props.first}
-                    last={props.last}
-                    canceled={canceled}
-                    finished={finished}
-                />
-                <br/><br/>
-            </div>
+            <CreatePayloadNavigationButtons
+                first={props.first}
+                last={props.last}
+                canceled={canceled}
+                finished={finished}
+            />
             {startSubscription &&
                 <PayloadSubscriptionNotification me={props.me} subscriptionID={subscriptionID} fromNow={fromNow}/>}
         </div>

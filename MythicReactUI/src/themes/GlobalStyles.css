@@ -2663,17 +2663,8 @@ html, #root {
 .mythic-create-selection-grid {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
 }
-.mythic-create-builder-split {
-    grid-template-columns: minmax(15rem, 0.34fr) minmax(0, 1fr);
-}
-.mythic-create-builder-split-three {
-    grid-template-columns: minmax(14rem, 0.3fr) minmax(14rem, 0.3fr) minmax(0, 0.4fr);
-}
 .mythic-chat-composer .MuiFormControl-root {
     flex: 1 1 auto;
-}
-.mythic-create-section-plain {
-    padding: 0;
 }
 .mythic-create-section-description {
     margin-top: 0.125rem;

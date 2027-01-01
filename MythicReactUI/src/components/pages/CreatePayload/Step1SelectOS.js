@@ -16,7 +16,10 @@ import {ParseForDisplay} from "../Payloads/DetailedPayloadTable";
 import {getModifiedC2Params} from "./Step4C2Profiles";
 import { Backdrop } from '@mui/material';
 import {MythicLoadingState} from "../../MythicComponents/MythicStateDisplay";
+import Split from 'react-split';
 
+// Flex accounts for the shared gutter's size and margins so pane sizes can reach zero.
+const splitGutterSize = 0;
 
 const GET_Payload_Types = gql`
 query getPayloadTypesQuery {
@@ -527,10 +530,15 @@ export function Step1SelectOS(props){
         payloadConfigRef.current = payload
     }
     return (
-        <div className="mythic-create-flow-shell flex flex-column gap-6 h-full min-h-0">
-            <div className="mythic-create-flow-content flex flex-fill flex-column gap-6 min-h-0 overflow-hidden">
-                <div className="mythic-create-selection-grid flex-none gap-6 min-w-0 grid">
-                    <section className="mythic-create-section p-6 flex flex-column gap-5 min-h-0 min-w-0 overflow-hidden rounded bg-surface-muted border-subtle">
+        <div className="flex flex-column gap-3 h-full min-h-0">
+            <Split direction="vertical"
+                   sizes={[25, 75]}
+                   minSize={0}
+                   gutterSize={splitGutterSize}
+                   className="flex flex-column flex-fill min-h-0 overflow-hidden"
+            >
+                <div className="mythic-create-selection-grid gap-6 min-h-0 grid overflow-auto">
+                    <section className="mythic-create-section p-6 flex flex-column gap-5 min-w-0 rounded bg-surface-muted border-subtle">
                         <div className="mythic-create-section-header items-start flex gap-6 justify-between min-w-0">
                             <div>
                                 <Typography component="div" className="mythic-create-section-title text-sm font-800 leading-125 text-primary">
@@ -542,7 +550,7 @@ export function Step1SelectOS(props){
                             </div>
                         </div>
                         <Select
-                            className="mythic-create-select w-full"
+                            className="w-full"
                             value={os}
                             disabled={!props.first}
                             onChange={onChangeOS}
@@ -564,7 +572,7 @@ export function Step1SelectOS(props){
                             </div>
                         </div>
                     </section>
-                    <section className="mythic-create-section p-6 flex flex-column gap-5 min-h-0 min-w-0 overflow-hidden rounded bg-surface-muted border-subtle">
+                    <section className="mythic-create-section p-6 flex flex-column gap-5 min-w-0 rounded bg-surface-muted border-subtle">
                         <div className="mythic-create-section-header items-start flex gap-6 justify-between min-w-0">
                             <div>
                                 <Typography component="div" className="mythic-create-section-title text-sm font-800 leading-125 text-primary">
@@ -576,7 +584,7 @@ export function Step1SelectOS(props){
                             </div>
                         </div>
                         <Select
-                            className="mythic-create-select w-full"
+                            className="w-full"
                             disabled={!props.first}
                             value={selectedPayloadType}
                             onChange={evt => setSelectedPayloadType(evt.target.value)}
@@ -608,40 +616,39 @@ export function Step1SelectOS(props){
                         </div>
                     </section>
                 </div>
-                <section className="mythic-create-section p-6 flex flex-column gap-5 mythic-create-section-fill flex-fill min-h-0 min-w-0 overflow-hidden rounded bg-surface-muted border-subtle">
-                    {props.first ? (
-                        <div style={{display: "flex", flexDirection: "column", flexGrow: 1, minHeight: 0, overflow: "hidden", position: "relative"}}>
-                            {openBackdrop &&
-                                <Backdrop open={openBackdrop} style={{zIndex: 2000, position: "absolute"}}>
-                                    <MythicLoadingState compact title="Loading payloads" description="Fetching compatible payloads." sx={{color: "inherit"}} />
-                                </Backdrop>
-                            }
-                            {!openBackdrop &&
-                                <StartFromExistingPayloadOrStartFresh first={props.first}
-                                                                      last={props.last}
-                                                                      canceled={canceled}
-                                                                      onSelectedPayload={onSelectedPayload}
-                                                                      payloadOptions={payloadOptions}
-                                                                      onStartFresh={onStartFresh}
-                                />
-                            }
-                        </div>
-                    ) : (
-                        <ConfigureBuildParameters os={os} selectedPayloadType={selectedPayloadType}
-                                                  prevData={props.prevData}
-                                                  onUpdatePayloadConfig={onUpdatePayloadConfig} />
-                    )}
-                </section>
-            </div>
-            <div className="mythic-create-flow-footer flex-none">
-                <CreatePayloadNavigationButtons
-                    first={props.first}
-                    last={props.last}
-                    canceled={canceled}
-                    finished={finished}
-                />
-                <br/><br/>
-            </div>
+                <div className="min-h-0 overflow-hidden">
+                    <section className="mythic-create-section p-6 flex flex-column gap-5 h-full overflow-hidden rounded bg-surface-muted border-subtle">
+                        {props.first ? (
+                            <div className="flex flex-column flex-fill min-h-0 overflow-hidden relative">
+                                {openBackdrop &&
+                                    <Backdrop open={openBackdrop} style={{zIndex: 2000, position: "absolute"}}>
+                                        <MythicLoadingState compact title="Loading payloads" description="Fetching compatible payloads." sx={{color: "inherit"}} />
+                                    </Backdrop>
+                                }
+                                {!openBackdrop &&
+                                    <StartFromExistingPayloadOrStartFresh first={props.first}
+                                                                          last={props.last}
+                                                                          canceled={canceled}
+                                                                          onSelectedPayload={onSelectedPayload}
+                                                                          payloadOptions={payloadOptions}
+                                                                          onStartFresh={onStartFresh}
+                                    />
+                                }
+                            </div>
+                        ) : (
+                            <ConfigureBuildParameters os={os} selectedPayloadType={selectedPayloadType}
+                                                      prevData={props.prevData}
+                                                      onUpdatePayloadConfig={onUpdatePayloadConfig} />
+                        )}
+                    </section>
+                </div>
+            </Split>
+            <CreatePayloadNavigationButtons
+                first={props.first}
+                last={props.last}
+                canceled={canceled}
+                finished={finished}
+            />
         </div>
     );
 }
@@ -822,7 +829,7 @@ export const ConfigureBuildParameters = (
                 {buildParameterInstances.length > 0 &&
                     <div className="mythic-create-section-actions items-center flex flex-none flex-wrap gap-3" style={{minWidth: "260px"}}>
                         <Select
-                            className="mythic-create-select w-full"
+                            className="w-full"
                             value={selectedBuildParameterInstance}
                             onChange={onChangeBuildParameterInstance}
                         >
@@ -837,18 +844,28 @@ export const ConfigureBuildParameters = (
                     </div>
                 }
             </div>
-            <div className="mythic-create-builder-split flex-fill gap-6 min-h-0 overflow-hidden grid">
-                <section className="mythic-create-section p-6 flex flex-column gap-5 mythic-create-section-scroll min-h-0 min-w-0 overflow-hidden overflow-auto rounded bg-surface-muted border-subtle">
-                    <Typography component="div" className="mythic-create-section-title text-sm font-800 leading-125 text-primary" style={{textAlign: "center"}}>
-                        Configuration Summary
-                    </Typography>
-                    <ConfigurationSummary buildParameters={payloadTypeParameters} os={os} />
-                </section>
-                <section className="mythic-create-section p-6 flex flex-column gap-5 mythic-create-section-scroll min-h-0 min-w-0 overflow-hidden overflow-auto rounded bg-surface-muted border-subtle">
-                    <CreatePayloadBuildParametersTable onChange={onChange} buildParameters={payloadTypeParameters} os={os}
-                    payload_type={selectedPayloadType} instance_name={selectedBuildParameterInstance}/>
-                </section>
-            </div>
+
+            <Split direction="horizontal"
+                   sizes={[25, 75]}
+                   minSize={0}
+                   gutterSize={splitGutterSize}
+                   className="flex flex-fill min-h-0 overflow-hidden"
+            >
+                <div className="min-w-0 overflow-hidden">
+                    <section className="mythic-create-section p-6 flex flex-column gap-5 h-full overflow-auto rounded bg-surface-muted border-subtle">
+                        <Typography component="div" className="text-center text-sm font-800 leading-125 text-primary">
+                            Configuration Summary
+                        </Typography>
+                        <ConfigurationSummary buildParameters={payloadTypeParameters} os={os} />
+                    </section>
+                </div>
+                <div className="min-w-0 overflow-hidden">
+                    <section className="mythic-create-section p-6 flex flex-column gap-5 h-full overflow-hidden rounded bg-surface-muted border-subtle">
+                        <CreatePayloadBuildParametersTable onChange={onChange} buildParameters={payloadTypeParameters} os={os}
+                                                           payload_type={selectedPayloadType} instance_name={selectedBuildParameterInstance}/>
+                    </section>
+                </div>
+            </Split>
         </>
     )
 }

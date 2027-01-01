@@ -20,6 +20,7 @@ import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import {useMythicLazyQuery} from "../../utilities/useMythicLazyQuery";
 import {ConfigurationSummary} from "./Step1SelectOS";
 import {C2ProfileServiceConfigDialog} from "../PayloadTypesC2Profiles/C2ProfileConfigDialog";
+import Split from 'react-split';
 
 
 const GET_Payload_Types = gql`
@@ -394,8 +395,8 @@ export function Step4C2Profiles(props){
         setDisabledC2Add(false);
     }, [includedC2Profiles, selectedC2]);
     return (
-        <div className="mythic-create-flow-shell flex flex-column gap-6 h-full min-h-0">
-            <div className="mythic-create-flow-content flex flex-fill flex-column gap-6 min-h-0 overflow-hidden">
+        <div className="flex flex-column gap-6 h-full min-h-0">
+            <div className="flex flex-fill flex-column gap-6 min-h-0 overflow-hidden">
                 <div className="mythic-create-selection-grid flex-none gap-6 min-w-0 grid">
                     <section className="mythic-create-section p-6 flex flex-column gap-5 min-h-0 min-w-0 overflow-hidden rounded bg-surface-muted border-subtle">
                         <div className="mythic-create-agent-summary items-start flex gap-6 min-w-0">
@@ -426,7 +427,7 @@ export function Step4C2Profiles(props){
                             </div>
                         </div>
                         <Select
-                            className="mythic-create-select w-full"
+                            className="w-full"
                             value={selectedC2}
                             onChange={onChangeSelectedC2}
                         >
@@ -453,7 +454,7 @@ export function Step4C2Profiles(props){
                     </section>
                 </div>
 
-                <section className="mythic-create-section p-6 flex flex-column gap-5 mythic-create-section-fill flex-fill min-h-0 min-w-0 overflow-hidden rounded bg-surface-muted border-subtle">
+                <section className="mythic-create-section p-6 flex flex-column gap-5 flex-fill min-h-0 min-w-0 overflow-hidden rounded bg-surface-muted border-subtle">
                     <div className="mythic-create-section-header items-start flex gap-6 justify-between min-w-0">
                         <div>
                             <Typography component="div" className="mythic-create-section-title text-sm font-800 leading-125 text-primary">
@@ -464,33 +465,42 @@ export function Step4C2Profiles(props){
                             </Typography>
                         </div>
                     </div>
-                    <div className="mythic-create-builder-split flex-fill gap-6 min-h-0 overflow-hidden grid">
-                        <section className="mythic-create-section p-6 flex flex-column gap-5 mythic-create-section-scroll min-h-0 min-w-0 overflow-hidden overflow-auto rounded bg-surface-muted border-subtle">
-                            <Typography component="div" className="mythic-create-section-title text-sm font-800 leading-125 text-primary" style={{textAlign: "center"}}>
-                                Configuration Summary
-                            </Typography>
-                            {includedC2Profiles.map( (c, index) => (
-                                <div className="mythic-create-summary-group flex flex-column gap-3 min-w-0" key={c.name + index}>
-                                    <div className="mythic-create-summary-group-header items-center flex gap-3 justify-between text-sm font-800 leading-125 rounded border-subtle text-primary">
-                                        <span className="wrap-anywhere">{c.name}</span>
-                                        <MythicActionButton iconOnly compact appearance="raised" tone="info"
-                                                            className="flex-none" tooltip="View/Edit Config"
-                                                            aria-label={`View/Edit ${c.name} Config`} aria-haspopup="dialog"
-                                                            onClick={() => setProfileForConfig(c)}>
-                                            <SettingsOutlinedIcon />
-                                        </MythicActionButton>
+                    <Split direction="horizontal"
+                           sizes={[25, 75]}
+                           minSize={0}
+                           gutterSize={0}
+                           className="flex flex-fill min-h-0 overflow-hidden"
+                    >
+                        <div className="min-w-0 overflow-hidden">
+                            <section className="mythic-create-section p-6 flex flex-column gap-5 h-full overflow-auto rounded bg-surface-muted border-subtle">
+                                <Typography component="div" className="text-center text-sm font-800 leading-125 text-primary">
+                                    Configuration Summary
+                                </Typography>
+                                {includedC2Profiles.map( (c, index) => (
+                                    <div className="mythic-create-summary-group flex flex-column gap-3 min-w-0" key={c.name + index}>
+                                        <div className="mythic-create-summary-group-header items-center flex gap-3 justify-between text-sm font-800 leading-125 rounded border-subtle text-primary">
+                                            <span className="wrap-anywhere">{c.name}</span>
+                                            <MythicActionButton iconOnly compact appearance="raised" tone="info"
+                                                                className="flex-none" tooltip="View/Edit Config"
+                                                                aria-label={`View/Edit ${c.name} Config`} aria-haspopup="dialog"
+                                                                onClick={() => setProfileForConfig(c)}>
+                                                <SettingsOutlinedIcon />
+                                            </MythicActionButton>
+                                        </div>
+                                        <ConfigurationSummary buildParameters={c.c2profileparameters} os={props.buildOptions.os} />
                                     </div>
-                                    <ConfigurationSummary buildParameters={c.c2profileparameters} os={props.buildOptions.os} />
-                                </div>
-                            ))}
-                        </section>
-                        <section className="mythic-create-section p-6 flex flex-column gap-5 mythic-create-section-scroll min-h-0 min-w-0 overflow-hidden overflow-auto rounded bg-surface-muted border-subtle">
-                            <C2ProfileTabs includedC2Profiles={includedC2Profiles} os={props.buildOptions.os}
-                                           onCloseTab={removeC2} onChange={updateC2Parameter}
-                                           onChangeCreatedInstanceName={onChangeCreatedInstanceName}
-                            />
-                        </section>
-                    </div>
+                                ))}
+                            </section>
+                        </div>
+                        <div className="min-w-0 overflow-hidden">
+                            <section className="mythic-create-section p-6 flex flex-column gap-5 h-full overflow-auto rounded bg-surface-muted border-subtle">
+                                <C2ProfileTabs includedC2Profiles={includedC2Profiles} os={props.buildOptions.os}
+                                               onCloseTab={removeC2} onChange={updateC2Parameter}
+                                               onChangeCreatedInstanceName={onChangeCreatedInstanceName}
+                                />
+                            </section>
+                        </div>
+                    </Split>
                 </section>
             </div>
             {profileForConfig &&
@@ -504,15 +514,12 @@ export function Step4C2Profiles(props){
                                      acceptText="Accept"
                                      onSubmit={acceptConfirm} />
             }
-            <div className="mythic-create-flow-footer flex-none">
-                <CreatePayloadNavigationButtons
-                    first={props.first}
-                    last={props.last}
-                    canceled={canceled}
-                    finished={finished}
-                />
-                <br/><br/>
-            </div>
+            <CreatePayloadNavigationButtons
+                first={props.first}
+                last={props.last}
+                canceled={canceled}
+                finished={finished}
+            />
         </div>
     )
     /*
